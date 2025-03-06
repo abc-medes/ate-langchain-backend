@@ -29,6 +29,30 @@ def extract_json(response_text):
         return match.group(1)
     return response_text
 
+def store_food_in_supabase(food_name: str, calories: float, protein: float, carbs: float, fat: float):
+    """
+    Stores a food name and its nutrition data as a vector embedding in Supabase.
+    """
+    try:
+        # ✅ Convert food name into an embedding vector
+        embedding_vector = embeddings.embed_query(food_name)
+
+        # ✅ Insert into Supabase
+        response = supabase_client.table("food_data").insert({
+            "name": food_name,
+            "calories": calories,
+            "protein": protein,
+            "carbs": carbs,
+            "fat": fat,
+            "embedding": embedding_vector
+        }).execute()
+
+        print("✅ Successfully stored food data:", response)
+        return response
+    except Exception as e:
+        print("🚨 Error storing food in Supabase:", e)
+        return None
+
 
 def store_document(text: str):
     vectorstore.add_texts([text])
