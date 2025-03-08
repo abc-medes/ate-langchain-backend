@@ -1,22 +1,22 @@
 import re
 import json
-
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 
-from langchain_openai import OpenAIEmbeddings
+from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from langchain_community.vectorstores import SupabaseVectorStore
 from supabase import create_client
-from langchain_openai import ChatOpenAI
 
+# Initialize Supabase client
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 
+# Initialize embeddings and vector store
 embeddings = OpenAIEmbeddings()
 
 vectorstore = SupabaseVectorStore(
     client=supabase_client,
     embedding=embeddings,
-    table_name="documents",
-    query_name="match_documents",
+    table_name="food_data",  # Ensure this matches your table in Supabase
+    query_name="match_food",
 )
 
 llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5)
@@ -25,19 +25,17 @@ llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5)
 def extract_json(response_text):
     """Extract JSON content from Markdown-formatted response."""
     match = re.search(r"```json\n([\s\S]+?)\n```", response_text)
-    if match:
-        return match.group(1)
-    return response_text
+    return match.group(1) if match else response_text
 
+
+# ✅ Store food data in Supabase
 def store_food_in_supabase(food_name: str, calories: float, protein: float, carbs: float, fat: float):
     """
     Stores a food name and its nutrition data as a vector embedding in Supabase.
     """
     try:
-        # ✅ Convert food name into an embedding vector
-        embedding_vector = embeddings.embed_query(food_name)
+        embedding_vector = embeddings.embed_query(food_name)  # Convert to vector
 
-        # ✅ Insert into Supabase
         response = supabase_client.table("food_data").insert({
             "name": food_name,
             "calories": calories,
@@ -54,54 +52,62 @@ def store_food_in_supabase(food_name: str, calories: float, protein: float, carb
         return None
 
 
-def store_document(text: str):
-    vectorstore.add_texts([text])
-    return {"message": "Document stored successfully"}
-
-
-def query_document(query: str):
-    results = vectorstore.similarity_search(query, k=3)
-    return [doc.page_content for doc in results]
-
-
-def retrieve_from_supabase(query: str):
-    """Retrieves relevant documents from Supabase using vector similarity search."""
-    retriever = vectorstore.as_retriever()
-
+# ✅ Search for food in Supabase using vector similarity
+def search_food_in_supabase(food_name: str, k=3):
+    """
+    Searches for the most similar food items in the database using vector search.
+    """
     try:
-        retrieved_docs = retriever.invoke(query)
-        return retrieved_docs
+        query_embedding = embeddings.embed_query(food_name)  # Convert to vector
+
+        response = supabase_client.rpc(
+            "match_food",
+            {"query_embedding": query_embedding, "match_count": k}
+        ).execute()
+
+        if response and "data" in response:
+            return response["data"]
+        else:
+            print("⚠️ No similar foods found.")
+            return []
     except Exception as e:
-        print(f"🚨 Error retrieving from Supabase: {e}")
-        return []  # Return an empty list instead of crashing
+        print("🚨 Error searching food in Supabase:", e)
+        return []
 
 
-def generate_rag_response(query: str):
-    retrieved_docs = retrieve_from_supabase(query)
-    context = "\n".join([doc.page_content for doc in retrieved_docs])
+# ✅ Retrieve food-related information and generate a response
+def generate_rag_food_response(food_name: str):
+    """
+    Uses a RAG approach to retrieve food information and generate a structured response.
+    """
+    retrieved_foods = search_food_in_supabase(food_name)
+    
+    if not retrieved_foods:
+        return {"message": "Food not found. Consider adding it to the database."}
+
+    context = "\n".join([f"{food['name']}: {food['calories']} kcal, {food['protein']}g protein, {food['carbs']}g carbs, {food['fat']}g fat"
+                          for food in retrieved_foods])
 
     prompt = f"""
-    Use the provided context to answer the user's question in a structured JSON format.
+    Use the provided context to answer the user's query in a structured JSON format.
 
     Context:
     {context}
 
-    User Query: {query}
+    User Query: What are the nutritional values of {food_name}?
 
     Return the response as JSON:
     {{
-        "query": "{query}",
+        "query": "{food_name}",
         "answer": "<your generated answer>",
         "sources": [
-            {{"title": "<source title>", "url": "<source URL>"}},
-            {{"title": "<source title>", "url": "<source URL>"}}
+            {{"title": "Food Data Source", "url": "https://example.com"}}
         ]
     }}
     """
 
     response = llm.invoke(prompt)
 
-    # ✅ Debugging step: Print response before parsing
     print(f"🔍 Raw LLM Response: {response.content}")
 
     if not response.content.strip():
@@ -109,7 +115,6 @@ def generate_rag_response(query: str):
 
     cleaned_response = extract_json(response.content)
 
-    # ✅ Extract and parse JSON
     try:
         return json.loads(cleaned_response)
     except json.JSONDecodeError as e:
