@@ -75,47 +75,68 @@ def search_food_in_supabase(food_name: str, k=3):
         return []
 
 
-# ✅ Retrieve food-related information and generate a response
 def generate_rag_food_response(food_name: str):
     """
-    Uses a RAG approach to retrieve food information and generate a structured response.
+    Retrieves food data from Supabase.
+    If the food does not exist, generate a response using AI, then store it in Supabase.
     """
     retrieved_foods = search_food_in_supabase(food_name)
     
-    if not retrieved_foods:
-        return {"message": "Food not found. Consider adding it to the database."}
+    # If food is found, return structured response
+    if retrieved_foods:
+        context = "\n".join([f"{food['name']}: {food['calories']} kcal, {food['protein']}g protein, {food['carbs']}g carbs, {food['fat']}g fat"
+                              for food in retrieved_foods])
 
-    context = "\n".join([f"{food['name']}: {food['calories']} kcal, {food['protein']}g protein, {food['carbs']}g carbs, {food['fat']}g fat"
-                          for food in retrieved_foods])
+        prompt = f"""
+        Use the provided context to answer the user's query in a structured JSON format.
 
-    prompt = f"""
-    Use the provided context to answer the user's query in a structured JSON format.
+        Context:
+        {context}
 
-    Context:
-    {context}
+        User Query: What are the nutritional values of {food_name}?
 
-    User Query: What are the nutritional values of {food_name}?
+        Return the response as JSON:
+        {{
+            "query": "{food_name}",
+            "answer": "<your generated answer>",
+            "sources": [
+                {{"title": "Food Data Source", "url": "https://example.com"}}
+            ]
+        }}
+        """
+        response = llm.invoke(prompt)
+        return json.loads(extract_json(response.content))
 
-    Return the response as JSON:
+    # If food is not found, generate response and store it
+    print(f"⚠️ {food_name} not found. Generating AI-based nutritional info.")
+
+    ai_prompt = f"""
+    Provide a structured nutritional breakdown for the food item '{food_name}'.
+    Include calories, protein, carbohydrates, and fat.
+    Return the response in JSON format:
     {{
-        "query": "{food_name}",
-        "answer": "<your generated answer>",
-        "sources": [
-            {{"title": "Food Data Source", "url": "https://example.com"}}
-        ]
+        "name": "{food_name}",
+        "calories": <calories>,
+        "protein": <protein>,
+        "carbs": <carbs>,
+        "fat": <fat>
     }}
     """
-
-    response = llm.invoke(prompt)
-
-    print(f"🔍 Raw LLM Response: {response.content}")
-
-    if not response.content.strip():
-        raise ValueError("OpenAI returned an empty response.")
-
-    cleaned_response = extract_json(response.content)
-
+    ai_response = llm.invoke(ai_prompt)
+    
+    # Parse AI-generated JSON response
     try:
-        return json.loads(cleaned_response)
+        parsed_data = json.loads(extract_json(ai_response.content))
     except json.JSONDecodeError as e:
-        raise ValueError(f"Failed to parse JSON response: {response.content}") from e
+        raise ValueError(f"Failed to parse AI response: {ai_response.content}") from e
+
+    # Store the AI-generated data in Supabase
+    store_food_in_supabase(
+        food_name=parsed_data["name"],
+        calories=parsed_data["calories"],
+        protein=parsed_data["protein"],
+        carbs=parsed_data["carbs"],
+        fat=parsed_data["fat"]
+    )
+
+    return parsed_data

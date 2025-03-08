@@ -21,6 +21,6 @@ async def generate_chat(request: ChatRequest):
 
 @router.post("/generate/rag/")
 async def generate_rag_chat(request: ChatRequest):
-    """Retrieves relevant documents from Supabase and uses them to generate a response."""
+    """Retrieves food data from Supabase or generates and stores new data if missing."""
     response = generate_rag_food_response(request.prompt)
     return {"response": response}
