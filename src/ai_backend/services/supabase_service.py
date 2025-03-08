@@ -29,19 +29,16 @@ def extract_json(response_text):
 
 
 # ✅ Store food data in Supabase
-def store_food_in_supabase(food_name: str, calories: float, protein: float, carbs: float, fat: float):
+def store_food_in_supabase(food_name: str, nutrition_data: dict):
     """
-    Stores a food name and its nutrition data as a vector embedding in Supabase.
+    Stores a food name and its dynamic nutrition data in Supabase as JSONB.
     """
     try:
         embedding_vector = embeddings.embed_query(food_name)  # Convert to vector
 
-        response = supabase_client.table("food_data").insert({
+        response = supabase_client.table("food_items").insert({
             "name": food_name,
-            "calories": calories,
-            "protein": protein,
-            "carbs": carbs,
-            "fat": fat,
+            "nutrition": json.dumps(nutrition_data),  # Store as JSONB
             "embedding": embedding_vector
         }).execute()
 
@@ -133,10 +130,12 @@ def generate_rag_food_response(food_name: str):
     # Store the AI-generated data in Supabase
     store_food_in_supabase(
         food_name=parsed_data["name"],
-        calories=parsed_data["calories"],
-        protein=parsed_data["protein"],
-        carbs=parsed_data["carbs"],
-        fat=parsed_data["fat"]
+        nutrition_data={  
+            "calories": parsed_data["calories"],
+            "protein": parsed_data["protein"],
+            "carbs": parsed_data["carbs"],
+            "fat": parsed_data["fat"]
+        }
     )
 
     return parsed_data
