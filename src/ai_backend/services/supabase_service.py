@@ -15,7 +15,7 @@ embeddings = OpenAIEmbeddings()
 vectorstore = SupabaseVectorStore(
     client=supabase_client,
     embedding=embeddings,
-    table_name="food_data",  # Ensure this matches your table in Supabase
+    table_name="food_items",  # Ensure this matches your table in Supabase
     query_name="match_food",
 )
 
@@ -36,7 +36,7 @@ def store_food_in_supabase(food_name: str, nutrition_data: dict):
     try:
         embedding_vector = embeddings.embed_query(food_name)  # Convert to vector
 
-        response = supabase_client.table("food_items").insert({
+        response = supabase_client.table("food_items").upsert({
             "name": food_name,
             "nutrition": json.dumps(nutrition_data),  # Store as JSONB
             "embedding": embedding_vector
@@ -56,17 +56,16 @@ def search_food_in_supabase(food_name: str, k=3):
     """
     try:
         query_embedding = embeddings.embed_query(food_name)  # Convert to vector
+        print(f"🔍 Query Embedding: {query_embedding}")  # Debugging line
 
         response = supabase_client.rpc(
             "match_food",
             {"query_embedding": query_embedding, "match_count": k}
         ).execute()
 
-        if response and "data" in response:
-            return response["data"]
-        else:
-            print("⚠️ No similar foods found.")
-            return []
+        print(f"🔍 Supabase Response: {response}")  # Debugging line
+
+        return response.data
     except Exception as e:
         print("🚨 Error searching food in Supabase:", e)
         return []
@@ -81,8 +80,13 @@ def generate_rag_food_response(food_name: str):
     
     # If food is found, return structured response
     if retrieved_foods:
-        context = "\n".join([f"{food['name']}: {food['calories']} kcal, {food['protein']}g protein, {food['carbs']}g carbs, {food['fat']}g fat"
-                              for food in retrieved_foods])
+        context = "\n".join([
+            f"{food['name']}: {json.loads(food['nutrition'])['calories']} kcal, "
+            f"{json.loads(food['nutrition'])['protein']}g protein, "
+            f"{json.loads(food['nutrition'])['carbs']}g carbs, "
+            f"{json.loads(food['nutrition'])['fat']}g fat"
+            for food in retrieved_foods
+        ])
 
         prompt = f"""
         Use the provided context to answer the user's query in a structured JSON format.
