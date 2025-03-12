@@ -1,6 +1,9 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
-from ai_backend.services.supabase_service import store_food_in_supabase, search_food_in_supabase
+from ai_backend.services.supabase_service import (
+    store_food_in_supabase,
+    search_foods_in_supabase,
+)
 
 router = APIRouter()
 
@@ -22,4 +25,4 @@ def store_food_document_api(request: DocumentRequest):
 @router.post("/query/")
 def query_food_document_api(request: QueryRequest):
     """Retrieve relevant documents from Supabase."""
-    return search_food_in_supabase(request.query)
+    return search_foods_in_supabase(request.query)

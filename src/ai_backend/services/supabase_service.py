@@ -29,6 +29,15 @@ def extract_json(response_text):
     return match.group(1) if match else response_text
 
 
+def extract_food_names(food_input: str):
+    """
+    Extracts multiple food names from user input using regex.
+    Supports comma, space, and 'and' as separators.
+    """
+    food_names = re.split(r",|\band\b", food_input)
+    return [food.strip() for food in food_names if food.strip()]
+
+
 def normalize_food_name(food_name: str):
     """
     Finds the best-matching food name in Supabase using fuzzy matching.
@@ -83,105 +92,99 @@ def store_food_in_supabase(food_name: str, nutrition_data: dict):
 
 
 # ✅ Search for food in Supabase using vector similarity
-def search_food_in_supabase(food_name: str, k=3, similarity_threshold=0.90):
+def search_foods_in_supabase(food_names: list, k=3, similarity_threshold=0.90):
     """
-    Searches for the most similar food items in the database using vector search.
+    Searches multiple food items in Supabase using vector similarity.
+    Returns a dictionary with food names as keys and their nutrition info.
     """
-    try:
-        query_embedding = embeddings.embed_query(food_name)  # Convert to vector
-        print(f"🔍 Query Embedding: {query_embedding}")  # Debugging line
+    results = {}
 
-        response = supabase_client.rpc(
-            "match_food", {"query_embedding": query_embedding, "match_count": k}
-        ).execute()
+    for food_name in food_names:
+        try:
+            query_embedding = embeddings.embed_query(food_name)  # Convert to vector
+            response = supabase_client.rpc(
+                "match_food", {"query_embedding": query_embedding, "match_count": k}
+            ).execute()
 
-        print(f"🔍 Supabase Response: {response}")
-
-        filtered_results = [
-            food for food in response.data if food["similarity"] >= similarity_threshold
-        ]
-
-        sorted_results = sorted(
-            filtered_results, key=lambda x: x["similarity"], reverse=True
-        )
-
-        return response.data
-    except Exception as e:
-        print("🚨 Error searching food in Supabase:", e)
-        return []
-
-
-def generate_rag_food_response(food_name: str):
-    """
-    Retrieves food data from Supabase.
-    If the food does not exist, generate a response using AI, then store it in Supabase.
-    """
-    retrieved_foods = search_food_in_supabase(food_name)
-
-    # If food is found, return structured response
-    if retrieved_foods:
-        context = "\n".join(
-            [
-                f"{food['name']}: {json.loads(food['nutrition'])['calories']} kcal, "
-                f"{json.loads(food['nutrition'])['protein']}g protein, "
-                f"{json.loads(food['nutrition'])['carbs']}g carbs, "
-                f"{json.loads(food['nutrition'])['fat']}g fat"
-                for food in retrieved_foods
+            # Extract best matches
+            filtered_results = [
+                food
+                for food in response.data
+                if food["similarity"] >= similarity_threshold
             ]
-        )
+            sorted_results = sorted(
+                filtered_results, key=lambda x: x["similarity"], reverse=True
+            )
 
-        prompt = f"""
-        Use the provided context to answer the user's query in a structured JSON format.
+            # Store result in dictionary
+            results[food_name] = sorted_results[0] if sorted_results else None
 
-        Context:
-        {context}
+        except Exception as e:
+            print(f"🚨 Error searching '{food_name}' in Supabase:", e)
+            results[food_name] = None
 
-        User Query: What are the nutritional values of {food_name}?
+    return results
 
-        Return the response as JSON:
-        {{
-            "query": "{food_name}",
-            "answer": "<your generated answer>",
-            "sources": [
-                {{"title": "Food Data Source", "url": "https://example.com"}}
-            ]
-        }}
-        """
-        response = llm.invoke(prompt)
-        return json.loads(extract_json(response.content))
 
-    # If food is not found, generate response and store it
-    print(f"⚠️ {food_name} not found. Generating AI-based nutritional info.")
-
-    ai_prompt = f"""
-    Provide a structured nutritional breakdown for the food item '{food_name}'.
-    Include calories, protein, carbohydrates, and fat.
-    Return the response in JSON format:
-    {{
-        "name": "{food_name}",
-        "calories": <calories>,
-        "protein": <protein>,
-        "carbs": <carbs>,
-        "fat": <fat>
-    }}
+def generate_rag_food_response(food_input: str):
     """
-    ai_response = llm.invoke(ai_prompt)
+    Handles multiple food inputs.
+    Searches for food data in Supabase.
+    If not found, generates a response using AI, then stores it.
+    """
+    food_names = extract_food_names(food_input)  # Extract food names
+    retrieved_foods = search_foods_in_supabase(food_names)
 
-    # Parse AI-generated JSON response
-    try:
-        parsed_data = json.loads(extract_json(ai_response.content))
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Failed to parse AI response: {ai_response.content}") from e
+    final_results = {}
 
-    # Store the AI-generated data in Supabase
-    store_food_in_supabase(
-        food_name=parsed_data["name"],
-        nutrition_data={
-            "calories": parsed_data["calories"],
-            "protein": parsed_data["protein"],
-            "carbs": parsed_data["carbs"],
-            "fat": parsed_data["fat"],
-        },
-    )
+    for food_name, food_data in retrieved_foods.items():
+        if food_data:
+            # If found in Supabase, return structured response
+            final_results[food_name] = {
+                "name": food_data["name"],
+                "calories": json.loads(food_data["nutrition"])["calories"],
+                "protein": json.loads(food_data["nutrition"])["protein"],
+                "carbs": json.loads(food_data["nutrition"])["carbs"],
+                "fat": json.loads(food_data["nutrition"])["fat"],
+            }
+        else:
+            # If not found, generate AI-based response and store it
+            print(f"⚠️ {food_name} not found. Generating AI-based nutritional info.")
 
-    return parsed_data
+            ai_prompt = f"""
+            Provide a structured nutritional breakdown for the food item '{food_name}'.
+            Include calories, protein, carbohydrates, and fat.
+            Return the response in JSON format:
+            {{
+                "name": "{food_name}",
+                "calories": <calories>,
+                "protein": <protein>,
+                "carbs": <carbs>,
+                "fat": <fat>
+            }}
+            """
+            ai_response = llm.invoke(ai_prompt)
+
+            try:
+                parsed_data = json.loads(extract_json(ai_response.content))
+
+                # Store AI-generated data in Supabase
+                store_food_in_supabase(
+                    food_name=parsed_data["name"],
+                    nutrition_data={
+                        "calories": parsed_data["calories"],
+                        "protein": parsed_data["protein"],
+                        "carbs": parsed_data["carbs"],
+                        "fat": parsed_data["fat"],
+                    },
+                )
+
+                final_results[food_name] = parsed_data  # Add new data to results
+
+            except json.JSONDecodeError as e:
+                print(
+                    f"🚨 Failed to parse AI response for {food_name}: {ai_response.content}"
+                )
+                final_results[food_name] = None
+
+    return final_results
