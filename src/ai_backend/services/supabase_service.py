@@ -41,25 +41,29 @@ def extract_food_names(food_input: str):
 def normalize_food_name(food_name: str):
     """
     Finds the best-matching food name in Supabase using fuzzy matching.
-    If a similar name exists, return the correct name.
+    If a similar name exists (above 90% similarity), return it.
     """
     try:
         response = supabase_client.table("food_items").select("name").execute()
 
         if not response.data:
-            return food_name
+            return food_name  # If no existing data, return as is
+
         existing_names = [food["name"] for food in response.data]
 
-        best_match, score = process.extractOne(food_name, existing_names)
+        match_result = process.extractOne(food_name, existing_names)
 
-        if score >= 90:
-            print(f"🔄 Normalizing '{food_name}' → '{best_match}' (Score: {score})")
-            return best_match
+        if match_result:
+            best_match, score = match_result[:2]  # Extract first two values safely
+
+            if score >= 90:
+                print(f"🔄 Normalizing '{food_name}' → '{best_match}' (Score: {score})")
+                return best_match  # Return corrected name if confidence is high
 
     except Exception as e:
         print("🚨 Error in name normalization:", e)
 
-    return food_name
+    return food_name  # If no match, return original
 
 
 # ✅ Store food data in Supabase
@@ -101,7 +105,10 @@ def search_foods_in_supabase(food_names: list, k=3, similarity_threshold=0.90):
 
     for food_name in food_names:
         try:
-            query_embedding = embeddings.embed_query(food_name)  # Convert to vector
+            normalized_name = normalize_food_name(food_name)
+            query_embedding = embeddings.embed_query(
+                normalized_name
+            )  # Convert to vector
             response = supabase_client.rpc(
                 "match_food", {"query_embedding": query_embedding, "match_count": k}
             ).execute()
@@ -117,11 +124,11 @@ def search_foods_in_supabase(food_names: list, k=3, similarity_threshold=0.90):
             )
 
             # Store result in dictionary
-            results[food_name] = sorted_results[0] if sorted_results else None
+            results[normalized_name] = sorted_results[0] if sorted_results else None
 
         except Exception as e:
-            print(f"🚨 Error searching '{food_name}' in Supabase:", e)
-            results[food_name] = None
+            print(f"🚨 Error searching '{normalized_name}' in Supabase:", e)
+            results[normalized_name] = None
 
     return results
 

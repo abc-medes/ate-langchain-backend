@@ -4,6 +4,12 @@ curl -X POST "http://localhost:8080/api/generate/rag/" \
  -H "Content-Type: application/json" \
  -d '{"prompt": "Kimchi"}'
 
+`checking normalization`
+
+curl -X POST "http://localhost:8080/api/generate/rag/" \
+ -H "Content-Type: application/json" \
+ -d '{"prompt": "Kimchee, Chiken, Potatoe"}'
+
 ### DOCKER BUILD & RUN
 
 docker-compose down
