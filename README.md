@@ -8,7 +8,7 @@ curl -X POST "http://localhost:8080/api/generate/rag/" \
 
 curl -X POST "http://localhost:8080/api/generate/rag/" \
  -H "Content-Type: application/json" \
- -d '{"prompt": "Kimchee, Chiken, Potatoe"}'
+ -d '{"prompt": "Kimchee, Chiken and Potatoe"}'
 
 ### DOCKER BUILD & RUN
 
@@ -16,19 +16,6 @@ docker-compose down
 docker-compose up --build
 
 # TODO
-
-🚀 Multi-Food Input Handling
-
-📌 Why? Users might enter multiple food names (e.g., “Kimchi, Rice, Chicken”).
-✅ Solution:
-• Allow multiple inputs and split them into individual foods using NLP techniques.
-• Perform batch lookup & storage instead of processing each food separately.
-
-🛠 How?
-• Use regex or LLM parsing to extract food names.
-• Query multiple food embeddings in one Supabase request instead of making multiple calls.
-
----
 
 🚀 AI-Based Portion Estimation
 
