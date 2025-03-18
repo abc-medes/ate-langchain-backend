@@ -71,3 +71,45 @@ docker-compose up --build
 🛠 How?
 • Run a background process that enriches food data after storing it in Supabase.
 • Cross-check multiple sources before adding data.
+
+---
+
+3. User Profiles & Personalization
+   • Dietary Preferences & Goals:
+   Allow users to create profiles with information like dietary restrictions, fitness goals, or allergies.
+   • Personalized Recommendations:
+   Tailor nutritional advice and food suggestions based on user profiles and historical data.
+
+4. Enhanced Data Integration & Enrichment
+   • External API Integrations:
+   Connect to nutrition APIs (e.g., Edamam, USDA) to enrich or validate your stored nutritional data.
+   • Multi-Source Aggregation:
+   Combine data from Supabase with other databases to offer more comprehensive insights.
+
+5. Visual & Voice Input
+   • Image Recognition Integration:
+   Integrate lightweight on-device image recognition (e.g., using TensorFlow Lite) to allow users to snap a photo of their meal, which is then processed by your backend.
+   • Voice Input:
+   Enable voice commands so users can speak their food entries, which are then transcribed and processed.
+
+---
+
+FEATURES TO MAKE
+
+1. Recipe & Meal Planning
+   • Meal Generation:
+   Use your AI to generate meal plans or recipes based on nutritional data and user preferences.
+   • Food Substitution:
+   Offer suggestions for healthier alternatives if the nutritional profile of an entered food isn’t optimal.
+
+2. Multi-turn Conversation & Memory
+   • Contextual Memory:
+   Store previous interactions to provide personalized and coherent responses over multiple turns.
+   • Session-Based Context:
+   Allow users to resume conversations and use prior context for richer, tailored nutrition advice.
+
+3. Interactive Dashboard & Analytics
+   • Usage Analytics:
+   Build a dashboard that shows users trends over time, such as daily calorie intake, macronutrient breakdown, and popular food items.
+   • Data Visualization:
+   Include charts and graphs to help users visualize their nutrition and dietary habits.
