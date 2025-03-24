@@ -18,6 +18,8 @@ When a user asks, "Can I eat this meal with code number 888-888?", the system re
 
 This GPT incorporates evidence-based meal planning principles from reputable sources, including:
 
+This GPT incorporates evidence-based meal planning principles from reputable sources, including:
+
 - **MyPlate (USDA):** Balanced nutrition with proper portion control.
 - **Academy of Nutrition and Dietetics:** Personalized dietitian-approved meal plans.
 - **American Heart Association:** Heart-healthy diets like Mediterranean and DASH.
