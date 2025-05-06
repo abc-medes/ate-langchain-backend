@@ -1,0 +1,12 @@
+langchain==0.3.19
+langgraph==0.3.2
+langsmith==0.3.11
+fastapi==0.115.10
+uvicorn==0.34.0
+openai==1.65.1
+pydantic==2.7.4
+python-dotenv==1.0.1
+langchain-openai==0.3.7
+supabase==2.13.0
+langchain-community==0.3.18
+rapidfuzz==3.12.2 
