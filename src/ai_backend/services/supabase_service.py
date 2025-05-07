@@ -7,16 +7,14 @@ from langchain_community.vectorstores import SupabaseVectorStore
 from supabase import create_client
 from rapidfuzz import process
 
-# Initialize Supabase client
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 
-# Initialize embeddings and vector store
 embeddings = OpenAIEmbeddings()
 
 vectorstore = SupabaseVectorStore(
     client=supabase_client,
     embedding=embeddings,
-    table_name="food_items",  # Ensure this matches your table in Supabase
+    table_name="food_items", 
     query_name="match_food",
 )
 

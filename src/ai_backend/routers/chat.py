@@ -1,8 +1,9 @@
 # src/ai_backend/routers/chat.py
 
+from ai_backend.services.auth_service import AuthService
 from fastapi import APIRouter
 from pydantic import BaseModel
-from ai_backend.services.llm_service import generate_response
+from ai_backend.services.llm_service import generate_contextual_health_response
 from ai_backend.services.supabase_service import generate_rag_food_response
 
 router = APIRouter()
@@ -10,16 +11,27 @@ router = APIRouter()
 
 class ChatRequest(BaseModel):
     prompt: str
+    ai_prompt: str = None
 
+@router.post("/generate/health")
+async def generate_health_chat(
+    request: ChatRequest,
+    user_id: str = Depends(AuthService.verify_token)
+):
+    """Generate contextual health response using OpenAI LLM."""
+    try:
+        await AuthService.verify_user_access(user_id)
+                
+        response = generate_contextual_health_response(
+            prompt=request.prompt,
+            user_id=user_id,
+            ai_prompt=request.ai_prompt
+        )
+        return {"response": response}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/generate/")
-async def generate_chat(request: ChatRequest):
-    """Generate response using OpenAI LLM via LangChain."""
-    response = generate_response(request.prompt)
-    return {"response": response}
-
-
-@router.post("/generate/rag/")
+@router.post("/generate/rag/food-data")
 async def generate_rag_chat(request: ChatRequest):
     """Retrieves food data from Supabase or generates and stores new data if missing."""
     response = generate_rag_food_response(request.prompt)
