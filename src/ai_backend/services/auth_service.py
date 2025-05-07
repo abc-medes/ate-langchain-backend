@@ -22,10 +22,8 @@ class AuthService:
             HTTPException: If token is invalid or expired
         """
         try:
-            # Remove 'Bearer ' from the token
             token = authorization.replace('Bearer ', '')
             
-            # Verify the token with Supabase
             user = supabase.auth.get_user(token)
             
             if not user:
