@@ -1,7 +1,7 @@
 # src/ai_backend/routers/chat.py
 
 from ai_backend.services.auth_service import AuthService
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from ai_backend.services.llm_service import generate_contextual_health_response
 from ai_backend.services.supabase_service import generate_rag_food_response
@@ -22,12 +22,12 @@ async def generate_health_chat(
     try:
         await AuthService.verify_user_access(user_id)
                 
-        response = generate_contextual_health_response(
-            prompt=request.prompt,
-            user_id=user_id,
-            ai_prompt=request.ai_prompt
-        )
-        return {"response": response}
+        # response = generate_contextual_health_response(
+        #     prompt=request.prompt,
+        #     user_id=user_id,
+        #     ai_prompt=request.ai_prompt
+        # )
+        return {"response": "response"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
