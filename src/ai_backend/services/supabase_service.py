@@ -178,3 +178,117 @@ class SupabaseService:
                 formatted_history.append(f"{role}: {msg['message']}")
             
             return "\n".join(formatted_history)
+
+    @staticmethod
+    async def summarize_user_chat_history_by_time_buckets(user_id: str) -> dict:
+        """
+        Summarizes a user's chat history by time buckets:
+        - Last 1 day (most detailed)
+        - 1 day to 1 week
+        - 1 week to 1 month
+        - 1 month to 1 year (most compressed)
+        Returns a JSON object with summaries for each bucket.
+        """
+        from datetime import datetime, timedelta, timezone
+        now = datetime.now(timezone.utc)
+        # Fetch all messages from the last year
+        try:
+            response = supabase_client.table('chat_history')\
+                .select('*')\
+                .eq('user_id', user_id)\
+                .gte('created_at', (now - timedelta(days=365)).isoformat())\
+                .order('created_at', desc=False)\
+                .execute()
+            history = response.data if response.data else []
+        except Exception as e:
+            print(f"Error fetching full chat history: {str(e)}")
+            return {}
+
+        # Group messages by time bucket
+        buckets = {
+            'last_1_day': [],
+            'last_1_week': [],
+            'last_1_month': [],
+            'last_1_year': []
+        }
+        for msg in history:
+            created_at = msg.get('created_at')
+            if not created_at:
+                continue
+            # Parse created_at
+            try:
+                msg_time = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
+            except Exception:
+                continue
+            delta = now - msg_time
+            if delta <= timedelta(days=1):
+                buckets['last_1_day'].append(msg)
+            elif delta <= timedelta(weeks=1):
+                buckets['last_1_week'].append(msg)
+            elif delta <= timedelta(days=30):
+                buckets['last_1_month'].append(msg)
+            elif delta <= timedelta(days=365):
+                buckets['last_1_year'].append(msg)
+
+        # Helper to format messages for LLM
+        def format_msgs(msgs):
+            return '\n'.join([
+                f"{'User' if m['is_user'] else 'Assistant'}: {m['message']}" for m in msgs
+            ])
+
+        # Summarize each bucket
+        summaries = {}
+        for bucket, msgs in buckets.items():
+            if not msgs:
+                summaries[bucket] = "No messages."
+                continue
+            # For last_1_day, return full text (up to 20 messages)
+            if bucket == 'last_1_day':
+                summaries[bucket] = format_msgs(msgs[-20:])
+            else:
+                # For other buckets, summarize if more than 3 messages
+                if len(msgs) <= 3:
+                    summaries[bucket] = format_msgs(msgs)
+                else:
+                    prompt = (
+                        f"Summarize the following chat history between a user and an assistant. "
+                        f"Focus on the main topics, important events, and user goals.\n\n" +
+                        format_msgs(msgs)
+                    )
+                    try:
+                        summary_resp = llm.invoke(prompt)
+                        summaries[bucket] = summary_resp.content if hasattr(summary_resp, 'content') else str(summary_resp)
+                    except Exception as e:
+                        summaries[bucket] = f"[Summary failed: {str(e)}]"
+        return summaries
+    
+    @staticmethod
+    async def get_user_chat_summary(user_id: str) -> str:
+        """
+        Fetches the chat summary for a user from the chat_summary table.
+        If no summary exists, generates one and stores it.
+        """
+        try:
+            response = supabase_client.table('chat_summary')\
+                .select('summary')\
+                .eq('user_id', user_id)\
+                .single()\
+                .execute()
+            if response.data:
+                return response.data['summary']
+        except Exception as e:
+            print(f"Error fetching chat summary: {str(e)}")
+
+        # If no summary exists, generate one
+        summary = await SupabaseService.summarize_user_chat_history_by_time_buckets(user_id)
+        try:
+            supabase_client.table('chat_summary')\
+                .upsert({
+                    'user_id': user_id, 
+                    'summary': summary, 
+                    'updated_at': datetime.now(timezone.utc).isoformat()
+                })\
+                .execute()
+        except Exception as e:
+            print(f"Error storing chat summary: {str(e)}")
+        return summary
