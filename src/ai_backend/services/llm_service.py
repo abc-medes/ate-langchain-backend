@@ -1,4 +1,5 @@
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
+from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.services.supabase_service import SupabaseService
 from langchain_openai import ChatOpenAI
 from ai_backend.config import OPENAI_API_KEY
@@ -36,6 +37,28 @@ class LLMService:
             except Exception as e:
                 print(f"Error generating response: {str(e)}")
                 return "I apologize, but I'm having trouble processing your request right now. Please try again later."
+            
+    async def generate_memory_response(
+        prompt: str,
+        user_id: str,
+        ai_prompt: Optional[str] = None
+    ) -> str:
+        """Generate a memory response using OpenAI LLM with user-specific chat summary."""
+        with trace(name="generate_memory_response"):
+            try:
+                system_message = f"{MEMORY_ASSISTANT_PROMPT}\n{prompt}"
+
+                response = llm.invoke([
+                    {"role": "system", "content": system_message},
+                    {"role": "user", "content": prompt}
+                ])
+
+                return response.content
+
+            except Exception as e:
+                print(f"Error generating response: {str(e)}")
+                return "I apologize, but I'm having trouble processing your request right now. Please try again later."
+            
             
     # def generate_rag_food_response(food_input: str):
     #     """

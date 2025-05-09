@@ -29,6 +29,24 @@ async def generate_health_chat(
         return {"response": response}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    
+@router.post("/generate/memory")
+async def generate_memory_chat(
+    request: ChatRequest,
+    user_id: str = Depends(AuthService.verify_token)
+):
+    """Generate memory response using OpenAI LLM."""
+    try:
+        await AuthService.verify_user_access(user_id)
+        
+        response = await LLMService.generate_memory_response(
+            prompt=request.prompt,
+            user_id=user_id,
+            ai_prompt=request.ai_prompt
+        )
+        return {"response": response}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/generate/rag/food-data")
 async def generate_rag_chat(request: ChatRequest):
