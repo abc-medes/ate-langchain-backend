@@ -7,7 +7,7 @@ from langchain_community.vectorstores import SupabaseVectorStore
 from supabase import create_client
 from rapidfuzz import process
 from typing import List, Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 
@@ -23,6 +23,9 @@ vectorstore = SupabaseVectorStore(
 llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5)
 
 class SupabaseService:
+
+    now = datetime.now(timezone.utc).isoformat()
+
     def extract_json(response_text):
         """Extract JSON content from Markdown-formatted response."""
         match = re.search(r"```json\n([\s\S]+?)\n```", response_text)
@@ -189,7 +192,7 @@ class SupabaseService:
         - 1 month to 1 year (most compressed)
         Returns a JSON object with summaries for each bucket.
         """
-        from datetime import datetime, timedelta, timezone
+        
         now = datetime.now(timezone.utc)
         # Fetch all messages from the last year
         try:
@@ -292,3 +295,54 @@ class SupabaseService:
         except Exception as e:
             print(f"Error storing chat summary: {str(e)}")
         return summary
+    
+    @staticmethod
+    async def store_memorized_data(user_id: str, data: str) -> None:
+        """
+        Store memorized data in health_metrics table under user_input_data.memorized_data
+        """
+        try:
+            # Clean the data by removing markdown code block markers
+            cleaned_data = SupabaseService.extract_json(data)
+            
+            response = supabase_client.table('health_metrics')\
+                .select('health_metrics')\
+                .eq('user_id', user_id)\
+                .execute()
+            
+            current_metrics = response.data[0]['health_metrics'] if response.data else {
+                "user_input_data": {},
+                "auto_detected_data": {},
+                "environmental_data": {}
+            }
+            
+            if 'user_input_data' not in current_metrics:
+                current_metrics['user_input_data'] = {}
+                
+            if 'memorized_data' not in current_metrics['user_input_data']:
+                current_metrics['user_input_data']['memorized_data'] = {}
+                
+            insights_data = json.loads(cleaned_data)
+            
+            for insight in insights_data.get('insights', []):
+                insight_type = insight['type']
+                if insight_type not in current_metrics['user_input_data']['memorized_data']:
+                    current_metrics['user_input_data']['memorized_data'][insight_type] = []
+                
+                if insight['value'] not in current_metrics['user_input_data']['memorized_data'][insight_type]:
+                    current_metrics['user_input_data']['memorized_data'][insight_type].append(insight['value'])
+            
+            supabase_client.table('health_metrics')\
+                .update({
+                    'health_metrics': current_metrics,
+                    'updated_at': SupabaseService.now
+                })\
+                .eq('user_id', user_id)\
+                .execute()
+                
+        except Exception as e:
+            print(f"Error storing memorized data: {str(e)}")
+            print(f"User ID: {user_id}")
+            print(f"Original data: {data}")
+            print(f"Cleaned data: {cleaned_data}")
+            print(f"Current metrics: {current_metrics}")

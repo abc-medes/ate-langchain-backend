@@ -53,6 +53,9 @@ class LLMService:
                     {"role": "user", "content": prompt}
                 ])
 
+                print(response)
+                await SupabaseService.store_memorized_data(user_id, response.content)
+
                 return response.content
 
             except Exception as e:
