@@ -21,8 +21,9 @@ class LLMService:
         with trace(name="generate_contextual_health_response"):
             try:
                 chat_summary = await SupabaseService.get_user_chat_summary(user_id)
+                memorized_data = await SupabaseService.get_memorized_data(user_id)
 
-                system_message = f"{HEALTH_ASSISTANT_PROMPT}\n\nChat summary:\n{chat_summary}"
+                system_message = f"{HEALTH_ASSISTANT_PROMPT}\n\nChat summary:\n{chat_summary}\n\nMemorized data:\n{memorized_data}"
 
                 response = llm.invoke([
                     {"role": "system", "content": system_message},

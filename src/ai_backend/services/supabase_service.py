@@ -346,3 +346,17 @@ class SupabaseService:
             print(f"Original data: {data}")
             print(f"Cleaned data: {cleaned_data}")
             print(f"Current metrics: {current_metrics}")
+
+    @staticmethod
+    async def get_memorized_data(user_id: str) -> dict:
+        """
+        Fetches memorized data for a user from the health_metrics table.
+        """
+        try:
+            response = supabase_client.table('health_metrics')\
+                .select('health_metrics')\
+                .eq('user_id', user_id)\
+                .execute()
+            return response.data[0]['health_metrics']
+        except Exception as e:
+            print(f"Error fetching memorized data: {str(e)}")
