@@ -22,7 +22,7 @@ vectorstore = SupabaseVectorStore(
 
 llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5)
 
-class SupabaseService:
+class ChatService:
 
     now = datetime.now(timezone.utc).isoformat()
 
@@ -283,7 +283,7 @@ class SupabaseService:
             print(f"Error fetching chat summary: {str(e)}")
 
         # If no summary exists, generate one
-        summary = await SupabaseService.summarize_user_chat_history_by_time_buckets(user_id)
+        summary = await ChatService.summarize_user_chat_history_by_time_buckets(user_id)
         try:
             supabase_client.table('chat_summary')\
                 .upsert({
@@ -303,7 +303,7 @@ class SupabaseService:
         """
         try:
             # Clean the data by removing markdown code block markers
-            cleaned_data = SupabaseService.extract_json(data)
+            cleaned_data = ChatService.extract_json(data)
             
             response = supabase_client.table('health_metrics')\
                 .select('health_metrics')\
@@ -335,7 +335,7 @@ class SupabaseService:
             supabase_client.table('health_metrics')\
                 .update({
                     'health_metrics': current_metrics,
-                    'updated_at': SupabaseService.now
+                    'updated_at': ChatService.now
                 })\
                 .eq('user_id', user_id)\
                 .execute()
@@ -360,3 +360,53 @@ class SupabaseService:
             return response.data[0]['health_metrics']
         except Exception as e:
             print(f"Error fetching memorized data: {str(e)}")
+
+    
+
+    @staticmethod
+    async def create_chat_room_for_user(user_id: str) -> dict:
+        """
+        Creates a chat room for a user after onboarding completion.
+        If a room already exists, it returns the existing one.
+        """
+        try:
+            print(f"Attempting to create chat room for user: {user_id}")
+            
+            # First check if room exists
+            response = supabase_client.table("chat_rooms")\
+                .select("*")\
+                .eq("user_id", user_id)\
+                .maybe_single()\
+                .execute()
+            
+            print(f"Check existing room response: {response}")
+
+            if response and response.data:
+                print(f"Found existing room: {response.data}")
+                return response.data
+
+            # If no room exists, create new one
+            new_room = {
+                "user_id": user_id,
+                "created_at": datetime.utcnow().isoformat()
+            }
+            
+            print(f"Creating new room with data: {new_room}")
+
+            insert_response = supabase_client.table("chat_rooms")\
+                .insert(new_room)\
+                .execute()
+            
+            print(f"Insert response: {insert_response}")
+
+            if not insert_response or not insert_response.data:
+                print("No data returned from insert")
+                return None
+
+            return insert_response.data[0]
+
+        except Exception as e:
+            print(f"Error creating chat room for user {user_id}: {str(e)}")
+            print(f"Error type: {type(e)}")
+            print(f"Error details: {e.__dict__ if hasattr(e, '__dict__') else 'No details'}")
+            return None

@@ -1,6 +1,6 @@
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
-from ai_backend.services.supabase_service import SupabaseService
+from ai_backend.services.chat_service import ChatService
 from langchain_openai import ChatOpenAI
 from ai_backend.config import OPENAI_API_KEY
 from langsmith import trace
@@ -20,8 +20,8 @@ class LLMService:
         """Generate a contextual health response using OpenAI LLM with user-specific chat summary."""
         with trace(name="generate_contextual_health_response"):
             try:
-                chat_summary = await SupabaseService.get_user_chat_summary(user_id)
-                memorized_data = await SupabaseService.get_memorized_data(user_id)
+                chat_summary = await ChatService.get_user_chat_summary(user_id)
+                memorized_data = await ChatService.get_memorized_data(user_id)
 
                 system_message = f"{HEALTH_ASSISTANT_PROMPT}\n\nChat summary:\n{chat_summary}\n\nMemorized data:\n{memorized_data}"
 
@@ -30,8 +30,8 @@ class LLMService:
                     {"role": "user", "content": prompt}
                 ])
 
-                await SupabaseService.store_message(user_id, prompt, is_user=True)
-                await SupabaseService.store_message(user_id, response.content, is_user=False)
+                await ChatService.store_message(user_id, prompt, is_user=True)
+                await ChatService.store_message(user_id, response.content, is_user=False)
 
                 return response.content
 
@@ -42,12 +42,13 @@ class LLMService:
     async def generate_memory_response(
         prompt: str,
         user_id: str,
+        lang: str = "en",
         ai_prompt: Optional[str] = None
     ) -> str:
         """Generate a memory response using OpenAI LLM with user-specific chat summary."""
         with trace(name="generate_memory_response"):
             try:
-                system_message = f"{MEMORY_ASSISTANT_PROMPT}\n{prompt}"
+                system_message = f"{MEMORY_ASSISTANT_PROMPT}\n{prompt}\n{lang}"
 
                 response = llm.invoke([
                     {"role": "system", "content": system_message},
@@ -55,7 +56,7 @@ class LLMService:
                 ])
 
                 print(response)
-                await SupabaseService.store_memorized_data(user_id, response.content)
+                await ChatService.store_memorized_data(user_id, response.content)
 
                 return response.content
 
