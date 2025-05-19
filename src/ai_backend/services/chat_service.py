@@ -2,6 +2,7 @@ import re
 import json
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 
+from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from langchain_community.vectorstores import SupabaseVectorStore
 from supabase import create_client
@@ -154,23 +155,50 @@ class ChatService:
 
     @staticmethod
     async def store_message(user_id: str, message: str, is_user: bool = True) -> Dict[str, Any]:
-            """Store a message in the chat history."""
-            try:
-                message_data = {
-                    'user_id': user_id,
-                    'message': message,
-                    'is_user': is_user,
-                    'created_at': datetime.utcnow().isoformat()
-                }
-                
-                response = supabase_client.table('chat_history')\
-                    .insert(message_data)\
+        """Store a message in the chat history and vectorize user messages."""
+        try:
+            message_data = {
+                'user_id': user_id,
+                'message': message,
+                'is_user': is_user,
+                'created_at': datetime.utcnow().isoformat()
+            }
+
+            response = supabase_client.table('chat_history')\
+                .insert(message_data)\
+                .execute()
+            stored_message = response.data[0]
+
+            # ✅ If it's a user message, vectorize and store it
+            if is_user:
+                embedding_vector = embeddings.embed_query(message)
+
+                # Find chat_room_id for the user
+                chat_room_response = supabase_client.table("chat_rooms")\
+                    .select("id")\
+                    .eq("user_id", user_id)\
+                    .maybe_single()\
                     .execute()
-                
-                return response.data[0]
-            except Exception as e:
-                print(f"Error storing message: {str(e)}")
-                return {}
+
+                chat_room_id = chat_room_response.data["id"] if chat_room_response.data else None
+
+                if chat_room_id:
+                    vector_data = {
+                        "user_id": user_id,
+                        "chat_room_id": chat_room_id,
+                        "content": message,
+                        "embedding": embedding_vector,
+                        "type": "user_memory",
+                        "source": "user",
+                        "created_at": datetime.utcnow().isoformat()
+                    }
+                    supabase_client.table("vector_contexts").insert(vector_data).execute()
+
+            return stored_message
+
+        except Exception as e:
+            print(f"Error storing message: {str(e)}")
+            return {}
 
     @staticmethod
     async def format_chat_history(history: List[Dict[str, Any]]) -> str:
@@ -362,7 +390,6 @@ class ChatService:
             print(f"Error fetching memorized data: {str(e)}")
 
     
-
     @staticmethod
     async def create_chat_room_for_user(user_id: str) -> dict:
         """
@@ -370,7 +397,6 @@ class ChatService:
         If a room already exists, it returns the existing one.
         """
         try:
-            print(f"Attempting to create chat room for user: {user_id}")
             
             # First check if room exists
             response = supabase_client.table("chat_rooms")\
@@ -379,7 +405,6 @@ class ChatService:
                 .maybe_single()\
                 .execute()
             
-            print(f"Check existing room response: {response}")
 
             if response and response.data:
                 print(f"Found existing room: {response.data}")
@@ -391,22 +416,34 @@ class ChatService:
                 "created_at": datetime.utcnow().isoformat()
             }
             
-            print(f"Creating new room with data: {new_room}")
 
             insert_response = supabase_client.table("chat_rooms")\
                 .insert(new_room)\
                 .execute()
             
-            print(f"Insert response: {insert_response}")
 
             if not insert_response or not insert_response.data:
-                print("No data returned from insert")
                 return None
 
-            return insert_response.data[0]
+            created_room = insert_response.data[0]
+        
+            embedding_vector = embeddings.embed_query(HEALTH_ASSISTANT_PROMPT)
 
+            vector_data = {
+                "user_id": user_id,
+                "chat_room_id": created_room["id"],
+                "content": HEALTH_ASSISTANT_PROMPT,
+                "embedding": embedding_vector,
+                "type": "system_prompt",
+                "source": "system",
+                "created_at": datetime.utcnow().isoformat()
+            }
+
+            supabase_client.table("vector_contexts")\
+                .insert(vector_data)\
+                .execute()
+
+            return created_room
         except Exception as e:
             print(f"Error creating chat room for user {user_id}: {str(e)}")
-            print(f"Error type: {type(e)}")
-            print(f"Error details: {e.__dict__ if hasattr(e, '__dict__') else 'No details'}")
             return None
