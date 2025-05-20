@@ -1,13 +1,14 @@
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.services.chat_service import ChatService
+from ai_backend.utils.chat_utils import ChatUtils
 from langchain_openai import ChatOpenAI
 from ai_backend.config import OPENAI_API_KEY
 from langsmith import trace
 from typing import  Optional
 
 # Initialize OpenAI LLM
-llm = ChatOpenAI(model_name="gpt-4o", temperature=0.7, api_key=OPENAI_API_KEY)
+llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY)
 
 # Store chat histories by user_id
 
@@ -22,8 +23,9 @@ class LLMService:
             try:
                 chat_summary = await ChatService.get_user_chat_summary(user_id)
                 memorized_data = await ChatService.get_memorized_data(user_id)
+                system_prompt_embedding = await ChatUtils.get_system_prompt_embedding(user_id)
 
-                system_message = f"{HEALTH_ASSISTANT_PROMPT}\n\nChat summary:\n{chat_summary}\n\nMemorized data:\n{memorized_data}"
+                system_message = f"{system_prompt_embedding}\n\nChat summary:\n{chat_summary}\n\nMemorized data:\n{memorized_data}"
 
                 response = llm.invoke([
                     {"role": "system", "content": system_message},

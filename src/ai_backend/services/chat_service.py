@@ -3,6 +3,7 @@ import json
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
+from ai_backend.utils.chat_utils import ChatUtils
 from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from langchain_community.vectorstores import SupabaseVectorStore
 from supabase import create_client
@@ -27,114 +28,114 @@ class ChatService:
 
     now = datetime.now(timezone.utc).isoformat()
 
-    def extract_json(response_text):
-        """Extract JSON content from Markdown-formatted response."""
-        match = re.search(r"```json\n([\s\S]+?)\n```", response_text)
-        return match.group(1) if match else response_text
+    # def extract_json(response_text):
+    #     """Extract JSON content from Markdown-formatted response."""
+    #     match = re.search(r"```json\n([\s\S]+?)\n```", response_text)
+    #     return match.group(1) if match else response_text
 
 
-    def extract_food_names(food_input: str):
-        """
-        Extracts multiple food names from user input using regex.
-        Supports comma, space, and 'and' as separators.
-        """
-        food_names = re.split(r",|\band\b", food_input)
-        return [food.strip() for food in food_names if food.strip()]
+    # def extract_food_names(food_input: str):
+    #     """
+    #     Extracts multiple food names from user input using regex.
+    #     Supports comma, space, and 'and' as separators.
+    #     """
+    #     food_names = re.split(r",|\band\b", food_input)
+    #     return [food.strip() for food in food_names if food.strip()]
 
 
-    async def normalize_food_name(food_name: str):
-        """
-        Finds the best-matching food name in Supabase using fuzzy matching.
-        If a similar name exists (above 90% similarity), return it.
-        """
-        try:
-            response = await supabase_client.table("food_items").select("name").execute()
+    # async def normalize_food_name(food_name: str):
+    #     """
+    #     Finds the best-matching food name in Supabase using fuzzy matching.
+    #     If a similar name exists (above 90% similarity), return it.
+    #     """
+    #     try:
+    #         response = await supabase_client.table("food_items").select("name").execute()
 
-            if not response.data:
-                return food_name  # If no existing data, return as is
+    #         if not response.data:
+    #             return food_name  # If no existing data, return as is
 
-            existing_names = [food["name"] for food in response.data]
+    #         existing_names = [food["name"] for food in response.data]
 
-            match_result = process.extractOne(food_name, existing_names)
+    #         match_result = process.extractOne(food_name, existing_names)
 
-            if match_result:
-                best_match, score = match_result[:2]  # Extract first two values safely
+    #         if match_result:
+    #             best_match, score = match_result[:2]  # Extract first two values safely
 
-                if score >= 90:
-                    print(f"🔄 Normalizing '{food_name}' → '{best_match}' (Score: {score})")
-                    return best_match  # Return corrected name if confidence is high
+    #             if score >= 90:
+    #                 print(f"🔄 Normalizing '{food_name}' → '{best_match}' (Score: {score})")
+    #                 return best_match  # Return corrected name if confidence is high
 
-        except Exception as e:
-            print("🚨 Error in name normalization:", e)
+    #     except Exception as e:
+    #         print("🚨 Error in name normalization:", e)
 
-        return food_name  # If no match, return original
-
-
-    # ✅ Store food data in Supabase
-    def store_food_in_supabase(food_name: str, nutrition_data: dict):
-        """
-        Stores a food name and its dynamic nutrition data in Supabase as JSONB.
-        """
-        try:
-            normalized_name = normalize_food_name(food_name)
-
-            embedding_vector = embeddings.embed_query(normalized_name)  # Convert to vector
-
-            response = (
-                supabase_client.table("food_items")
-                .upsert(
-                    {
-                        "name": normalized_name,
-                        "nutrition": json.dumps(nutrition_data),  # Store as JSONB
-                        "embedding": embedding_vector,
-                    }
-                )
-                .execute()
-            )
-
-            print("✅ Successfully stored food data:", response)
-            return response
-        except Exception as e:
-            print("🚨 Error storing food in Supabase:", e)
-            return None
+    #     return food_name  # If no match, return original
 
 
-    # ✅ Search for food in Supabase using vector similarity
-    async def search_foods_in_supabase(food_names: list, k=3, similarity_threshold=0.90):
-        """
-        Searches multiple food items in Supabase using vector similarity.
-        Returns a dictionary with food names as keys and their nutrition info.
-        """
-        results = {}
+    # # ✅ Store food data in Supabase
+    # def store_food_in_supabase(food_name: str, nutrition_data: dict):
+    #     """
+    #     Stores a food name and its dynamic nutrition data in Supabase as JSONB.
+    #     """
+    #     try:
+    #         normalized_name = normalize_food_name(food_name)
 
-        for food_name in food_names:
-            try:
-                normalized_name = await normalize_food_name(food_name)
-                query_embedding = embeddings.embed_query(
-                    normalized_name
-                )  # Convert to vector
-                response = supabase_client.rpc(
-                    "match_food", {"query_embedding": query_embedding, "match_count": k}
-                ).execute()
+    #         embedding_vector = embeddings.embed_query(normalized_name)  # Convert to vector
 
-                # Extract best matches
-                filtered_results = [
-                    food
-                    for food in response.data
-                    if food["similarity"] >= similarity_threshold
-                ]
-                sorted_results = sorted(
-                    filtered_results, key=lambda x: x["similarity"], reverse=True
-                )
+    #         response = (
+    #             supabase_client.table("food_items")
+    #             .upsert(
+    #                 {
+    #                     "name": normalized_name,
+    #                     "nutrition": json.dumps(nutrition_data),  # Store as JSONB
+    #                     "embedding": embedding_vector,
+    #                 }
+    #             )
+    #             .execute()
+    #         )
 
-                # Store result in dictionary
-                results[normalized_name] = sorted_results[0] if sorted_results else None
+    #         print("✅ Successfully stored food data:", response)
+    #         return response
+    #     except Exception as e:
+    #         print("🚨 Error storing food in Supabase:", e)
+    #         return None
 
-            except Exception as e:
-                print(f"🚨 Error searching '{normalized_name}' in Supabase:", e)
-                results[normalized_name] = None
 
-        return results
+    # # ✅ Search for food in Supabase using vector similarity
+    # async def search_foods_in_supabase(food_names: list, k=3, similarity_threshold=0.90):
+    #     """
+    #     Searches multiple food items in Supabase using vector similarity.
+    #     Returns a dictionary with food names as keys and their nutrition info.
+    #     """
+    #     results = {}
+
+    #     for food_name in food_names:
+    #         try:
+    #             normalized_name = await normalize_food_name(food_name)
+    #             query_embedding = embeddings.embed_query(
+    #                 normalized_name
+    #             )  # Convert to vector
+    #             response = supabase_client.rpc(
+    #                 "match_food", {"query_embedding": query_embedding, "match_count": k}
+    #             ).execute()
+
+    #             # Extract best matches
+    #             filtered_results = [
+    #                 food
+    #                 for food in response.data
+    #                 if food["similarity"] >= similarity_threshold
+    #             ]
+    #             sorted_results = sorted(
+    #                 filtered_results, key=lambda x: x["similarity"], reverse=True
+    #             )
+
+    #             # Store result in dictionary
+    #             results[normalized_name] = sorted_results[0] if sorted_results else None
+
+    #         except Exception as e:
+    #             print(f"🚨 Error searching '{normalized_name}' in Supabase:", e)
+    #             results[normalized_name] = None
+
+    #     return results
 
 
 
@@ -190,9 +191,24 @@ class ChatService:
                         "embedding": embedding_vector,
                         "type": "user_memory",
                         "source": "user",
+                        "importance": "medium",
+                        "confidence": 1.0,
                         "created_at": datetime.utcnow().isoformat()
                     }
                     supabase_client.table("vector_contexts").insert(vector_data).execute()
+
+                summary_vector_data = {
+                        "user_id": user_id,
+                        "chat_room_id": chat_room_id,
+                        "content": message,
+                        "embedding": embedding_vector,
+                        "type": "chat_summary",  # distinguish from user_memory/system_prompt
+                        "source": "user",
+                        "importance": "high",  # prioritize for summarization
+                        "confidence": 1.0,
+                        "created_at": datetime.utcnow().isoformat()
+                    }
+                supabase_client.table("vector_contexts").insert(summary_vector_data).execute()
 
             return stored_message
 
@@ -210,88 +226,7 @@ class ChatService:
             
             return "\n".join(formatted_history)
 
-    @staticmethod
-    async def summarize_user_chat_history_by_time_buckets(user_id: str) -> dict:
-        """
-        Summarizes a user's chat history by time buckets:
-        - Last 1 day (most detailed)
-        - 1 day to 1 week
-        - 1 week to 1 month
-        - 1 month to 1 year (most compressed)
-        Returns a JSON object with summaries for each bucket.
-        """
-        
-        now = datetime.now(timezone.utc)
-        # Fetch all messages from the last year
-        try:
-            response = supabase_client.table('chat_history')\
-                .select('*')\
-                .eq('user_id', user_id)\
-                .gte('created_at', (now - timedelta(days=365)).isoformat())\
-                .order('created_at', desc=False)\
-                .execute()
-            history = response.data if response.data else []
-        except Exception as e:
-            print(f"Error fetching full chat history: {str(e)}")
-            return {}
-
-        # Group messages by time bucket
-        buckets = {
-            'last_1_day': [],
-            'last_1_week': [],
-            'last_1_month': [],
-            'last_1_year': []
-        }
-        for msg in history:
-            created_at = msg.get('created_at')
-            if not created_at:
-                continue
-            # Parse created_at
-            try:
-                msg_time = datetime.fromisoformat(created_at.replace('Z', '+00:00'))
-            except Exception:
-                continue
-            delta = now - msg_time
-            if delta <= timedelta(days=1):
-                buckets['last_1_day'].append(msg)
-            elif delta <= timedelta(weeks=1):
-                buckets['last_1_week'].append(msg)
-            elif delta <= timedelta(days=30):
-                buckets['last_1_month'].append(msg)
-            elif delta <= timedelta(days=365):
-                buckets['last_1_year'].append(msg)
-
-        # Helper to format messages for LLM
-        def format_msgs(msgs):
-            return '\n'.join([
-                f"{'User' if m['is_user'] else 'Assistant'}: {m['message']}" for m in msgs
-            ])
-
-        # Summarize each bucket
-        summaries = {}
-        for bucket, msgs in buckets.items():
-            if not msgs:
-                summaries[bucket] = "No messages."
-                continue
-            # For last_1_day, return full text (up to 20 messages)
-            if bucket == 'last_1_day':
-                summaries[bucket] = format_msgs(msgs[-20:])
-            else:
-                # For other buckets, summarize if more than 3 messages
-                if len(msgs) <= 3:
-                    summaries[bucket] = format_msgs(msgs)
-                else:
-                    prompt = (
-                        f"Summarize the following chat history between a user and an assistant. "
-                        f"Focus on the main topics, important events, and user goals.\n\n" +
-                        format_msgs(msgs)
-                    )
-                    try:
-                        summary_resp = llm.invoke(prompt)
-                        summaries[bucket] = summary_resp.content if hasattr(summary_resp, 'content') else str(summary_resp)
-                    except Exception as e:
-                        summaries[bucket] = f"[Summary failed: {str(e)}]"
-        return summaries
+    
     
     @staticmethod
     async def get_user_chat_summary(user_id: str) -> str:
@@ -311,7 +246,7 @@ class ChatService:
             print(f"Error fetching chat summary: {str(e)}")
 
         # If no summary exists, generate one
-        summary = await ChatService.summarize_user_chat_history_by_time_buckets(user_id)
+        summary = await ChatUtils.summarize_user_chat_history_by_time_buckets(user_id)
         try:
             supabase_client.table('chat_summary')\
                 .upsert({
@@ -421,14 +356,28 @@ class ChatService:
                 .insert(new_room)\
                 .execute()
             
-
             if not insert_response or not insert_response.data:
                 return None
 
             created_room = insert_response.data[0]
-        
-            embedding_vector = embeddings.embed_query(HEALTH_ASSISTANT_PROMPT)
 
+            existing_prompt = supabase_client.table("vector_contexts")\
+                .select("content", "embedding")\
+                .eq("type", "system_prompt")\
+                .eq("source", "system_shared")\
+                .maybe_single()\
+                .execute()
+            
+            print(f"existing_prompt: {existing_prompt}")
+            
+
+            embedding_vector = None
+            
+            if existing_prompt and existing_prompt.data:
+                embedding_vector = existing_prompt.data["embedding"]
+            else:
+                embedding_vector = embeddings.embed_query(HEALTH_ASSISTANT_PROMPT)
+               
             vector_data = {
                 "user_id": user_id,
                 "chat_room_id": created_room["id"],
@@ -436,6 +385,8 @@ class ChatService:
                 "embedding": embedding_vector,
                 "type": "system_prompt",
                 "source": "system",
+                "importance": "high",
+                "confidence": 1.0,
                 "created_at": datetime.utcnow().isoformat()
             }
 

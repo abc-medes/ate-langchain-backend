@@ -27,7 +27,6 @@ class VectorStore:
         try:
             # Get the appropriate prompt text based on type
             prompt_text = HEALTH_ASSISTANT_PROMPT if prompt_type == 'health_assistant' else MEMORY_ASSISTANT_PROMPT
-            
             # Store using SupabaseVectorStore
             system_prompt_store.add_texts(
                 texts=[prompt_text],

@@ -14,3 +14,5 @@ class VectorContext(BaseModel):
     source: Optional[str] = None  # 'user', 'assistant', 'memory_worker'
     time_bucket: Optional[str] = None
     created_at: Optional[datetime] = None
+    importance: Optional[str] = None
+    confidence: Optional[float] = None
