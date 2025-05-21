@@ -2,6 +2,7 @@ import re
 import json
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.utils.chat_utils import ChatUtils
 from langchain_openai import OpenAIEmbeddings, ChatOpenAI
@@ -361,28 +362,51 @@ class ChatService:
 
             created_room = insert_response.data[0]
 
-            existing_prompt = supabase_client.table("vector_contexts")\
+            existing_health_assistant_prompt = supabase_client.table("vector_contexts")\
                 .select("content", "embedding")\
                 .eq("type", "system_prompt")\
                 .eq("source", "system_shared")\
                 .maybe_single()\
                 .execute()
             
-            print(f"existing_prompt: {existing_prompt}")
+            existing_body_simulator_prompt = supabase_client.table("vector_contexts")\
+                .select("content", "embedding")\
+                .eq("type", "system_prompt")\
+                .eq("source", "system_shared")\
+                .maybe_single()\
+                .execute()
             
 
-            embedding_vector = None
+            embedding_health_assistant_vector = None
+            embedding_body_simulator_vector = None
             
-            if existing_prompt and existing_prompt.data:
-                embedding_vector = existing_prompt.data["embedding"]
+            if existing_health_assistant_prompt and existing_health_assistant_prompt.data:
+                embedding_health_assistant_vector = existing_health_assistant_prompt.data["embedding"]
             else:
-                embedding_vector = embeddings.embed_query(HEALTH_ASSISTANT_PROMPT)
+                embedding_health_assistant_vector = embeddings.embed_query(HEALTH_ASSISTANT_PROMPT)
+
+            if existing_body_simulator_prompt and existing_body_simulator_prompt.data:
+                embedding_body_simulator_vector = existing_body_simulator_prompt.data["embedding"]
+            else:
+                embedding_body_simulator_vector = embeddings.embed_query(BODY_SIMULATOR_PROMPT)
                
-            vector_data = {
+            vector_health_assistant_data = {
                 "user_id": user_id,
                 "chat_room_id": created_room["id"],
                 "content": HEALTH_ASSISTANT_PROMPT,
-                "embedding": embedding_vector,
+                "embedding": embedding_health_assistant_vector,
+                "type": "system_prompt",
+                "source": "system",
+                "importance": "high",
+                "confidence": 1.0,
+                "created_at": datetime.utcnow().isoformat()
+            }
+
+            vector_data_body_simulator = {
+                "user_id": user_id,
+                "chat_room_id": created_room["id"],
+                "content": BODY_SIMULATOR_PROMPT,
+                "embedding": embedding_body_simulator_vector,
                 "type": "system_prompt",
                 "source": "system",
                 "importance": "high",
@@ -391,7 +415,11 @@ class ChatService:
             }
 
             supabase_client.table("vector_contexts")\
-                .insert(vector_data)\
+                .insert(vector_health_assistant_data)\
+                .execute()
+            
+            supabase_client.table("vector_contexts")\
+                .insert(vector_data_body_simulator)\
                 .execute()
 
             return created_room
