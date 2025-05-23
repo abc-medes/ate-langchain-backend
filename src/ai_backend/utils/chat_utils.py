@@ -4,6 +4,7 @@ from supabase import create_client
 from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL
 from langchain_openai import  ChatOpenAI
 from langchain_openai import OpenAIEmbeddings, ChatOpenAI
+from ai_backend.prompts.vector_store import VectorStore
 
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5)
@@ -111,7 +112,6 @@ class ChatUtils:
             .select("embedding")\
             .eq("type", "system_prompt")\
             .eq("source", "system_shared")\
-            .maybe_single()\
             .execute()
         
         if response and response.data:

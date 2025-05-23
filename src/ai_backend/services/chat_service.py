@@ -376,7 +376,6 @@ class ChatService:
                 .maybe_single()\
                 .execute()
             
-
             embedding_health_assistant_vector = None
             embedding_body_simulator_vector = None
             

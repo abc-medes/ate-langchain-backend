@@ -21,11 +21,11 @@ class LLMService:
         """Generate a contextual health response using OpenAI LLM with user-specific chat summary."""
         with trace(name="generate_contextual_health_response"):
             try:
+                system_prompt_embedding = await ChatUtils.get_system_prompt_embedding(user_id)
                 chat_summary = await ChatService.get_user_chat_summary(user_id)
                 memorized_data = await ChatService.get_memorized_data(user_id)
-                system_prompt_embedding = await ChatUtils.get_system_prompt_embedding(user_id)
 
-                system_message = f"{system_prompt_embedding}\n\nChat summary:\n{chat_summary}\n\nMemorized data:\n{memorized_data}"
+                system_message = f"{system_prompt_embedding}\n\nMemorized data:\n{memorized_data}\nChat summary:{chat_summary}\n"
 
                 response = llm.invoke([
                     {"role": "system", "content": system_message},

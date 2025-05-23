@@ -1,3 +1,4 @@
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from langchain_openai import OpenAIEmbeddings
@@ -19,17 +20,14 @@ system_prompt_store = SupabaseVectorStore(
 
 class VectorStore:
     @staticmethod
-    async def store_system_prompt(prompt_type: str) -> dict:
+    async def store_system_prompt(PROMPT: str, prompt_type: str) -> dict:
         """
         Store a system prompt's embedding in the vector database using SupabaseVectorStore.
         These prompts are global and available to all chat rooms.
         """
         try:
-            # Get the appropriate prompt text based on type
-            prompt_text = HEALTH_ASSISTANT_PROMPT if prompt_type == 'health_assistant' else MEMORY_ASSISTANT_PROMPT
-            # Store using SupabaseVectorStore
             system_prompt_store.add_texts(
-                texts=[prompt_text],
+                texts=[PROMPT],
                 metadatas=[{
                     "prompt_type": prompt_type,
                     "is_global": True
@@ -40,3 +38,25 @@ class VectorStore:
         except Exception as e:
             print(f"Error storing system prompt: {str(e)}")
             return None
+        
+    async def store_all_system_prompts():
+        await VectorStore.store_system_prompt(HEALTH_ASSISTANT_PROMPT, 'health_assistant')
+        await VectorStore.store_system_prompt(MEMORY_ASSISTANT_PROMPT,'memory_assistant')
+        await VectorStore.store_system_prompt(BODY_SIMULATOR_PROMPT,'body_simulator')
+    
+    async def quik_fix_store_rag_context(prompt_text: str, prompt_type: str, topic: str = None):
+        system_prompt_store.add_texts(
+            texts=[prompt_text],
+            metadatas=[{
+                "prompt_type": prompt_type,
+                "topic": topic,
+                "is_global": True
+            }]
+        )
+
+# docker-compose run --rm ai-backend python src/ai_backend/prompts/vector_store.py
+if __name__ == "__main__":
+    import asyncio
+    print("Storing all system prompts to vector store...")
+    asyncio.run(VectorStore.store_all_system_prompts())
+    print("Done.")
