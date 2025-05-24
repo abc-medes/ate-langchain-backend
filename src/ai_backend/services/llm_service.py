@@ -24,8 +24,21 @@ class LLMService:
                 system_prompt_embedding = await ChatUtils.get_system_prompt_embedding(user_id)
                 chat_summary = await ChatService.get_user_chat_summary(user_id)
                 memorized_data = await ChatService.get_memorized_data(user_id)
+                retrieved_context = ChatService.get_retrieval_context(user_id, prompt)
+                context_text = "\n".join([doc.page_content for doc in retrieved_context])
 
-                system_message = f"{system_prompt_embedding}\n\nMemorized data:\n{memorized_data}\nChat summary:{chat_summary}\n"
+                system_message = f"""
+                    {system_prompt_embedding}
+
+                    --- Retrieved Context ---
+                    {context_text}
+
+                    --- Memorized Data ---
+                    {memorized_data}
+
+                    --- Chat Summary ---
+                    {chat_summary}
+                """
 
                 response = llm.invoke([
                     {"role": "system", "content": system_message},

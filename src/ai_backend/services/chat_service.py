@@ -5,6 +5,7 @@ from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.utils.chat_utils import ChatUtils
+from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from langchain_community.vectorstores import SupabaseVectorStore
 from supabase import create_client
@@ -425,3 +426,32 @@ class ChatService:
         except Exception as e:
             print(f"Error creating chat room for user {user_id}: {str(e)}")
             return None
+    
+    @staticmethod
+    def get_retrieval_context(user_id: str, query: str, k: int = 5) -> List[Document]:
+        """
+        Uses vector similarity to fetch top context chunks for a user.
+        """
+        query_vector = embeddings.embed_query(query)
+
+        response = supabase_client.rpc("match_vectors_filtered", {
+            "query_embedding": query_vector,
+            "match_count": k,
+            "filter_user_id": user_id
+        }).execute()
+
+        if not response or not response.data:
+            return []
+
+        return [
+            Document(
+                page_content=item["content"],
+                metadata={
+                    "type": item.get("type"),
+                    "topic": item.get("topic"),
+                    "importance": item.get("importance"),
+                    "similarity": item.get("similarity"),
+                }
+            )
+            for item in response.data
+        ]
