@@ -267,7 +267,6 @@ class ChatService:
         Store memorized data in health_metrics table under user_input_data.memorized_data
         """
         try:
-            # Clean the data by removing markdown code block markers
             cleaned_data = ChatService.extract_json(data)
             
             response = supabase_client.table('health_metrics')\
