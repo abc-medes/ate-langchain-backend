@@ -49,6 +49,7 @@ class LLMService:
             llm=llm,
             prompt=MAIN_CHAT_PROMPT_TEMPLATE,
             memory=self.main_conversation_memory,
+            output_key="ai_response", 
             verbose=True
         )
 
@@ -57,6 +58,9 @@ class LLMService:
         Analyzes user input to identify and store long-term health facts using LLMChain.
         """
         with trace(name="process_input_for_long_term_memory_chain"):
+            print(f"DEBUG: In process_input_for_long_term_memory for user_id: {user_id}")
+            print(f"DEBUG: Value of user_input to be passed: '{user_input}'")
+            print(f"DEBUG: Type of user_input: {type(user_input)}")
             try:
                 chain_input = {"user_input": user_input}
                 chain_response = self.memory_chain.invoke(chain_input) 
@@ -121,7 +125,8 @@ class LLMService:
                 }
                 
                 response = await self.main_chat_chain.ainvoke(chain_inputs)
-                ai_response_content = response.get('text', "I'm sorry, I encountered an issue generating a response.")
+                # The AI response should now be under the 'ai_response' key directly
+                ai_response_content = response.get('ai_response', "I'm sorry, I encountered an issue generating a response.")
 
                 asyncio.create_task(ChatService.store_message(user_id, prompt, is_user=True))
                 asyncio.create_task(ChatService.store_message(user_id, ai_response_content, is_user=False))

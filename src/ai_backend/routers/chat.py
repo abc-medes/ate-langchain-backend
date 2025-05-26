@@ -6,13 +6,14 @@ from ai_backend.services.chat_service import ChatService
 from ai_backend.services.llm_service import LLMService
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from typing import Optional
 
 router = APIRouter()
 
 
 class ChatRequest(BaseModel):
     prompt: str
-    ai_prompt: str = None
+    ai_prompt: Optional[str] = None
 
 @router.post("/generate/health")
 async def generate_health_chat(
@@ -23,7 +24,9 @@ async def generate_health_chat(
     try:
         await AuthService.verify_user_access(user_id)
                 
-        response = await LLMService.generate_contextual_health_response(
+        llm_service_instance = LLMService()
+
+        response = await llm_service_instance.generate_contextual_health_response(
             prompt=request.prompt,
             user_id=user_id,
             ai_prompt=request.ai_prompt
