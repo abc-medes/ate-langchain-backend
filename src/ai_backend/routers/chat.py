@@ -1,15 +1,22 @@
 # src/ai_backend/routers/chat.py
 
+import asyncio
 from http.client import HTTPException
 from ai_backend.services.auth_service import AuthService
 from ai_backend.services.chat_service import ChatService
 from ai_backend.services.llm_service import LLMService
+from fastapi.responses import StreamingResponse
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from typing import Optional
 
 router = APIRouter()
 
+llm_service_singleton = LLMService()
+
+def get_llm_service() -> LLMService:
+    """Dependency to get the singleton LLMService instance."""
+    return llm_service_singleton
 
 class ChatRequest(BaseModel):
     prompt: str
@@ -18,20 +25,26 @@ class ChatRequest(BaseModel):
 @router.post("/generate/health")
 async def generate_health_chat(
     request: ChatRequest,
-    user_id: str = Depends(AuthService.verify_token)
+    user_id: str = Depends(AuthService.verify_token),
+    llm_service_instance: LLMService = Depends(get_llm_service)
 ):
     """Generate contextual health response using OpenAI LLM."""
     try:
         await AuthService.verify_user_access(user_id)
                 
-        llm_service_instance = LLMService()
-
-        response = await llm_service_instance.generate_contextual_health_response(
-            prompt=request.prompt,
+        streaming_feedback_generator = llm_service_instance.generate_contextual_health_response(
             user_id=user_id,
-            ai_prompt=request.ai_prompt
+            prompt=request.prompt
         )
-        return {"response": response}
+
+        # asyncio.create_task(
+        #     llm_service_instance.generate_personalized_body_simulator(
+        #         user_id=user_id,
+        #         user_input=request.prompt
+        #     )
+        # )
+        
+        return StreamingResponse(streaming_feedback_generator, media_type="text/plain")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     

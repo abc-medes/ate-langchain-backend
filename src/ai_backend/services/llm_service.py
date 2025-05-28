@@ -1,5 +1,8 @@
+import datetime
 import json
 import asyncio
+import traceback
+from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
@@ -7,11 +10,12 @@ from ai_backend.prompts.main_chat_template import MAIN_CHAT_PROMPT_TEMPLATE
 from ai_backend.services.chat_service import ChatService
 from ai_backend.utils.chat_utils import ChatUtils
 from ai_backend.config import OPENAI_API_KEY
-from typing import  Optional, List, Dict, Any
+from typing import  AsyncIterator, Optional, List, Dict, Any
 from langsmith import trace
 from langchain_openai import ChatOpenAI
 from langchain.chains import LLMChain
-from langchain_core.output_parsers import JsonOutputParser
+from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
+from langchain_core.runnables import RunnablePassthrough, RunnableLambda
 from langchain.prompts import PromptTemplate
 from langchain.memory import ConversationSummaryBufferMemory
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage # For loading history
@@ -23,37 +27,19 @@ llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY)
 
 class LLMService:
     def __init__(self):
+        self.fast_llm = ChatOpenAI(model_name="gpt-4o-mini", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.streaming_llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.non_streaming_llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
+
         # Define the output parser for the memory chain
         self.memory_chain_output_parser = JsonOutputParser()
 
-        # Initialize the memory_chain
-        self.memory_chain = LLMChain(
-            llm=llm,
-            prompt=LONG_TERM_MEMORY_PARSER_TEMPLATE,
-            output_parser=self.memory_chain_output_parser,
-            verbose=True
-        )
+        self.memory_chain = LONG_TERM_MEMORY_PARSER_TEMPLATE | self.non_streaming_llm | self.memory_chain_output_parser
+        
+        # Initialize the fast_feedback_rag_chain using RunnableSequence syntax
+        self.fast_feedback_rag_chain = FAST_FEEDBACK_RAG_PROMPT_TEMPLATE | self.fast_llm | StrOutputParser()
 
-        # 2. Memory for the main conversation
-        # This memory will be loaded per-request in generate_contextual_health_response
-        self.main_conversation_memory = ConversationSummaryBufferMemory(
-            llm=llm, # LLM for summarization
-            max_token_limit=600, # Keeps N recent messages in buffer before summarizing
-            memory_key="chat_history", # Key in the prompt
-            input_key="user_input",    # Key for user's actual input
-            output_key="ai_response",  # Key for AI's response (Langchain uses this internally)
-            return_messages=True
-        )
-
-        self.main_chat_chain = LLMChain(
-            llm=llm,
-            prompt=MAIN_CHAT_PROMPT_TEMPLATE,
-            memory=self.main_conversation_memory,
-            output_key="ai_response", 
-            verbose=True
-        )
-
-    async def process_input_for_long_term_memory(self, user_id: str, user_input: str) -> None:
+    async def process_input_for_long_term_memory(self, user_id: str, user_input: str, timestamp: datetime.datetime) -> None:
         """
         Analyzes user input to identify and store long-term health facts using LLMChain.
         """
@@ -62,7 +48,7 @@ class LLMService:
             print(f"DEBUG: Value of user_input to be passed: '{user_input}'")
             print(f"DEBUG: Type of user_input: {type(user_input)}")
             try:
-                chain_input = {"user_input": user_input}
+                chain_input = {"user_input": user_input, "timestamp": timestamp}
                 chain_response = self.memory_chain.invoke(chain_input) 
                 
                 parsed_llm_output = chain_response.get('text') if isinstance(chain_response.get('text'), dict) else json.loads(chain_response.get('text','{}'))
@@ -80,62 +66,77 @@ class LLMService:
                 print(f"Error decoding JSON from memory_chain LLM response: {str(e)}. Raw response: {chain_response}")
             except Exception as e:
                 print(f"Error in process_input_for_long_term_memory_chain for user {user_id}: {str(e)}")
-    
-    async def _load_history_into_memory(self, user_id: str):
-        """Helper to fetch history from ChatService and load into main_conversation_memory."""
-        self.main_conversation_memory.chat_memory.clear() # Clear previous user's history
-        
-        history: List[Dict[str, Any]] = await ChatService.get_chat_history(user_id, limit=50) # Get more for summary
-        # Load messages in chronological order for the memory
-        for msg in reversed(history): # get_chat_history returns newest first
-            if msg.get('is_user'):
-                self.main_conversation_memory.chat_memory.add_user_message(msg['message'])
-            else:
-                self.main_conversation_memory.chat_memory.add_ai_message(msg['message'])
+
 
     async def generate_contextual_health_response(
         self,
         prompt: str,
         user_id: str,
-        ai_prompt: Optional[str] = None
-    ) -> str:
+    ) -> AsyncIterator[str]:
         """Generate a contextual health response using the main LLMChain with ConversationSummaryBufferMemory."""
         with trace(name="generate_contextual_health_response_v2"):
             try:
-                asyncio.create_task(self.process_input_for_long_term_memory(user_id, prompt))
-
-                await self._load_history_into_memory(user_id)
+                request_specific_memory = ConversationSummaryBufferMemory(
+                        llm=self.non_streaming_llm, 
+                        max_token_limit=600,
+                        memory_key="chat_history",
+                        input_key="user_input", 
+                        output_key="ai_response", 
+                        return_messages=True
+                    )
+    
+                history: List[Dict[str, Any]] = await ChatService.get_chat_history(user_id, limit=50)
+                for msg in reversed(history):
+                    if msg.get('is_user'):
+                        request_specific_memory.chat_memory.add_user_message(msg['message'])
+                    else:
+                        request_specific_memory.chat_memory.add_ai_message(msg['message'])
 
                 system_overview_text = HEALTH_ASSISTANT_PROMPT 
-
                 memorized_data = await ChatService.get_memorized_data(user_id)
-
                 persistent_health_data_str = json.dumps(memorized_data, indent=2) if memorized_data else "{}"
-
                 retrieved_context_docs = ChatService.get_retrieval_context(user_id, prompt)
                 rag_context_text = "\n".join([doc.page_content for doc in retrieved_context_docs])
                 if not rag_context_text:
                     rag_context_text = "No specific information retrieved from knowledge base for this query."
 
-                chain_inputs = {
+                chain_invoke_inputs = {
                     "system_overview": system_overview_text,
                     "retrieved_rag_context": rag_context_text,
                     "persistent_health_data": persistent_health_data_str,
-                    "user_input": prompt
+                    "user_input": prompt,
                 }
-                
-                response = await self.main_chat_chain.ainvoke(chain_inputs)
-                # The AI response should now be under the 'ai_response' key directly
-                ai_response_content = response.get('ai_response', "I'm sorry, I encountered an issue generating a response.")
 
-                asyncio.create_task(ChatService.store_message(user_id, prompt, is_user=True))
-                asyncio.create_task(ChatService.store_message(user_id, ai_response_content, is_user=False))
+                main_chat_runnable_chain = (
+                    RunnablePassthrough.assign(
+                        chat_history=RunnableLambda(
+                            lambda inputs_dict: request_specific_memory.load_memory_variables(inputs_dict).get("chat_history")
+                        )
+                    )
+                    | MAIN_CHAT_PROMPT_TEMPLATE
+                    | self.fast_llm 
+                    | StrOutputParser()
+                )
 
-                return ai_response_content
+                accumulated_response_content = ""
+
+                async for chunk in main_chat_runnable_chain.astream(chain_invoke_inputs):
+                    yield chunk
+                    accumulated_response_content += chunk
+
+                await request_specific_memory.asave_context(
+                    inputs={"user_input": prompt},
+                    outputs={"ai_response": accumulated_response_content}
+                )
+
+                asyncio.create_task(self.process_input_for_long_term_memory(user_id, prompt))
+                asyncio.create_task(ChatService.store_message(user_id, prompt, timestamp=datetime.now(), is_user=True))
+                asyncio.create_task(ChatService.store_message(user_id, accumulated_response_content, timestamp=datetime.now(), is_user=False))
             
             except Exception as e:
-                print(f"Error in generate_contextual_health_response_v2 for user {user_id}: {str(e)}")
-                return "I apologize, but I'm having trouble processing your request right now. Please try again later."
+                print(f"Error in stream_main_response_with_interactive_logic for user {user_id}: {str(e)}")
+                # traceback.print_exc()
+                yield "I apologize, but I'm having trouble processing your request right now."
             
     async def generate_memory_response(
         self,
