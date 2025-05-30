@@ -1,7 +1,8 @@
 import datetime
 import json
 import asyncio
-import traceback
+import functools
+from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
@@ -13,17 +14,15 @@ from ai_backend.config import OPENAI_API_KEY
 from typing import  AsyncIterator, Optional, List, Dict, Any
 from langsmith import trace
 from langchain_openai import ChatOpenAI
-from langchain.chains import LLMChain
 from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
 from langchain_core.runnables import RunnablePassthrough, RunnableLambda
-from langchain.prompts import PromptTemplate
 from langchain.memory import ConversationSummaryBufferMemory
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage # For loading history
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+from langgraph.graph import StateGraph, START, END
+from langchain_core.runnables import RunnableConfig
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT
 
-# Initialize OpenAI LLM
-llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY)
 
-# Store chat histories by user_id
 
 class LLMService:
     def __init__(self):
@@ -31,15 +30,28 @@ class LLMService:
         self.streaming_llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
         self.non_streaming_llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
 
-        # Define the output parser for the memory chain
         self.memory_chain_output_parser = JsonOutputParser()
-
         self.memory_chain = LONG_TERM_MEMORY_PARSER_TEMPLATE | self.non_streaming_llm | self.memory_chain_output_parser
         
-        # Initialize the fast_feedback_rag_chain using RunnableSequence syntax
         self.fast_feedback_rag_chain = FAST_FEEDBACK_RAG_PROMPT_TEMPLATE | self.fast_llm | StrOutputParser()
+        self.main_chat_llm_chain = MAIN_CHAT_PROMPT_TEMPLATE | self.streaming_llm | StrOutputParser()
 
-    async def process_input_for_long_term_memory(self, user_id: str, user_input: str, timestamp: datetime.datetime) -> None:
+        workflow = StateGraph(ConversationGraphState)
+        workflow.add_node("prepare_and_add_user_message", prepare_and_add_user_message_node)
+        bound_call_llm_node = functools.partial(call_llm_node, main_chat_llm_chain=self.main_chat_llm_chain)
+        workflow.add_node("call_llm", bound_call_llm_node)
+        workflow.set_entry_point("prepare_and_add_user_message")
+        workflow.add_edge(START, "prepare_and_add_user_message")
+        workflow.add_edge("prepare_and_add_user_message", "call_llm")
+        workflow.add_edge("call_llm", END)
+        self.conversational_graph = workflow.compile()
+
+        self.body_simulator_parser = JsonOutputParser()
+        self.body_simulator_runnable = BODY_SIMULATOR_PROMPT | self.non_streaming_llm | self.body_simulator_parser
+
+
+
+    async def process_input_for_long_term_memory(self, user_id: str, user_input: str) -> None:
         """
         Analyzes user input to identify and store long-term health facts using LLMChain.
         """
@@ -47,8 +59,10 @@ class LLMService:
             print(f"DEBUG: In process_input_for_long_term_memory for user_id: {user_id}")
             print(f"DEBUG: Value of user_input to be passed: '{user_input}'")
             print(f"DEBUG: Type of user_input: {type(user_input)}")
+
+            current_timestamp = datetime.now()
             try:
-                chain_input = {"user_input": user_input, "timestamp": timestamp}
+                chain_input = {"user_input": user_input, "timestamp": current_timestamp}
                 chain_response = self.memory_chain.invoke(chain_input) 
                 
                 parsed_llm_output = chain_response.get('text') if isinstance(chain_response.get('text'), dict) else json.loads(chain_response.get('text','{}'))
@@ -68,6 +82,85 @@ class LLMService:
                 print(f"Error in process_input_for_long_term_memory_chain for user {user_id}: {str(e)}")
 
 
+    async def generate_body_simulator_update(
+        self,
+        user_id: str,
+        user_input: str,
+        gender: Optional[str] = None,
+        birth_year: Optional[int] = None,
+        height_cm: Optional[int] = None,
+        weight_kg: Optional[float] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Generates an updated body simulator state based on user input, time elapsed,
+        and memorized health context.
+        """
+        with trace(name="generate_body_simulator_update"):
+            try:
+                current_time = datetime.datetime.now(datetime.timezone.utc)
+                
+                prior_state_data = await ChatService.get_body_simulator_state(user_id)
+                
+                previous_simulator_state_str = "{}"
+                time_since_last_update_str = "No previous update."
+
+                if prior_state_data and prior_state_data.get('state') and prior_state_data.get('last_updated_at'):
+                    previous_simulator_state = prior_state_data['state']
+                    last_updated_at = prior_state_data['last_updated_at']
+                    
+                    if last_updated_at.tzinfo is None:
+                        last_updated_at = last_updated_at.replace(tzinfo=datetime.timezone.utc)
+                        
+                    time_elapsed = current_time - last_updated_at
+                    time_since_last_update_str = str(time_elapsed)
+                    previous_simulator_state_str = json.dumps(previous_simulator_state, indent=2)
+                else:
+                    print(f"No prior body simulator state found for user {user_id}. Will generate initial state.")
+
+
+                memorized_data = await ChatService.get_memorized_data(user_id)
+                persistent_health_data_str = json.dumps(memorized_data, indent=2) if memorized_data else "{}"
+
+                simulator_input = {
+                    "user_event_description": user_input,
+                    "current_utc_time": current_time.isoformat(),
+                    "time_since_last_update": time_since_last_update_str,
+                    "previous_body_state_json": previous_simulator_state_str,
+                    "user_memorized_context_json": persistent_health_data_str,
+                    "user_gender": gender or "Not specified",
+                    "user_birth_year": birth_year or "Not specified",
+                    "user_height_cm": height_cm or "Not specified",
+                    "user_weight_kg": weight_kg or "Not specified",
+                }
+                
+                print(f"DEBUG: Body Simulator Input for user {user_id}: {json.dumps(simulator_input, indent=2)}")
+
+                new_body_state_json = await self.body_simulator_runnable.ainvoke(simulator_input)
+                
+                print(f"DEBUG: Raw LLM Output for Body Simulator (user {user_id}): {new_body_state_json}")
+
+                if not isinstance(new_body_state_json, dict):
+                    print(f"Error: Body simulator LLM did not return a valid JSON object for user {user_id}. Output: {new_body_state_json}")
+                    if isinstance(new_body_state_json, str):
+                        try:
+                            new_body_state_json = json.loads(new_body_state_json)
+                        except json.JSONDecodeError:
+                             print(f"Error: Failed to parse string output from body simulator LLM as JSON for user {user_id}.")
+                             return None
+                    else:
+                        return None
+
+
+                await ChatService.store_body_simulator_state(user_id, new_body_state_json, current_time)
+                print(f"Stored new body simulator state for user {user_id} at {current_time.isoformat()}")
+
+                return new_body_state_json
+
+            except Exception as e:
+                print(f"Error in generate_body_simulator_update for user {user_id}: {str(e)}")
+                return None
+
+
     async def generate_contextual_health_response(
         self,
         prompt: str,
@@ -76,21 +169,13 @@ class LLMService:
         """Generate a contextual health response using the main LLMChain with ConversationSummaryBufferMemory."""
         with trace(name="generate_contextual_health_response_v2"):
             try:
-                request_specific_memory = ConversationSummaryBufferMemory(
-                        llm=self.non_streaming_llm, 
-                        max_token_limit=600,
-                        memory_key="chat_history",
-                        input_key="user_input", 
-                        output_key="ai_response", 
-                        return_messages=True
-                    )
-    
-                history: List[Dict[str, Any]] = await ChatService.get_chat_history(user_id, limit=50)
-                for msg in reversed(history):
+                history_from_db: List[Dict[str, Any]] = await ChatService.get_chat_history(user_id, limit=50)
+                initial_messages: List[BaseMessage] = []
+                for msg in reversed(history_from_db):
                     if msg.get('is_user'):
-                        request_specific_memory.chat_memory.add_user_message(msg['message'])
+                        initial_messages.append(HumanMessage(content=msg['message']))
                     else:
-                        request_specific_memory.chat_memory.add_ai_message(msg['message'])
+                        initial_messages.append(AIMessage(content=msg['message']))
 
                 system_overview_text = HEALTH_ASSISTANT_PROMPT 
                 memorized_data = await ChatService.get_memorized_data(user_id)
@@ -100,38 +185,34 @@ class LLMService:
                 if not rag_context_text:
                     rag_context_text = "No specific information retrieved from knowledge base for this query."
 
-                chain_invoke_inputs = {
+                initial_graph_state: ConversationGraphState = {
+                    "messages": initial_messages,
+                    "user_input": prompt,
                     "system_overview": system_overview_text,
                     "retrieved_rag_context": rag_context_text,
                     "persistent_health_data": persistent_health_data_str,
-                    "user_input": prompt,
+                    "current_ai_response": "" 
                 }
 
-                main_chat_runnable_chain = (
-                    RunnablePassthrough.assign(
-                        chat_history=RunnableLambda(
-                            lambda inputs_dict: request_specific_memory.load_memory_variables(inputs_dict).get("chat_history")
-                        )
-                    )
-                    | MAIN_CHAT_PROMPT_TEMPLATE
-                    | self.fast_llm 
-                    | StrOutputParser()
-                )
+                config = RunnableConfig(configurable={"user_id": user_id}, recursion_limit=50)
 
-                accumulated_response_content = ""
+                accumulated_final_ai_response = ""
 
-                async for chunk in main_chat_runnable_chain.astream(chain_invoke_inputs):
-                    yield chunk
-                    accumulated_response_content += chunk
-
-                await request_specific_memory.asave_context(
-                    inputs={"user_input": prompt},
-                    outputs={"ai_response": accumulated_response_content}
-                )
+                async for event in self.conversational_graph.astream_events(initial_graph_state, config=config, version="v1"):
+                    kind = event["event"]
+                    if kind == "on_chain_stream": 
+                        chunk = event["data"]["chunk"]
+                        if isinstance(chunk, str):
+                            yield chunk
+                            accumulated_final_ai_response += chunk
 
                 asyncio.create_task(self.process_input_for_long_term_memory(user_id, prompt))
-                asyncio.create_task(ChatService.store_message(user_id, prompt, timestamp=datetime.now(), is_user=True))
-                asyncio.create_task(ChatService.store_message(user_id, accumulated_response_content, timestamp=datetime.now(), is_user=False))
+                asyncio.create_task(ChatService.store_message(user_id, prompt, is_user=True))
+                asyncio.create_task(ChatService.store_message(user_id, accumulated_final_ai_response, is_user=False))
+
+                if not accumulated_final_ai_response: 
+                 print(f"Warning: No AI response was accumulated for user {user_id} on prompt: {prompt}")
+                 pass
             
             except Exception as e:
                 print(f"Error in stream_main_response_with_interactive_logic for user {user_id}: {str(e)}")

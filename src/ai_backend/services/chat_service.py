@@ -13,6 +13,11 @@ from rapidfuzz import process
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta, timezone
 
+from langgraph.graph import StateGraph, END
+from typing import TypedDict, Annotated, Sequence
+import operator
+from langchain_core.runnables import RunnableConfig
+
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 
 embeddings = OpenAIEmbeddings()
@@ -274,10 +279,14 @@ class ChatService:
                 .eq('user_id', user_id)\
                 .execute()
             
-            current_metrics = response.data[0]['health_metrics'] if response.data else {
+            current_metrics = response.data[0]['health_metrics'] if response.data and response.data[0].get('health_metrics') else {
                 "user_input_data": {},
                 "auto_detected_data": {},
-                "environmental_data": {}
+                "environmental_data": {},
+                "body_simulator_data": { # Ensure body_simulator_data key exists on initialization
+                    "state": {},
+                    "last_updated_at": None # Or a very old placeholder date string
+                }
             }
             
             if 'user_input_data' not in current_metrics:
@@ -320,11 +329,112 @@ class ChatService:
             response = supabase_client.table('health_metrics')\
                 .select('health_metrics')\
                 .eq('user_id', user_id)\
+                .maybe_single()\
                 .execute()
-            return response.data[0]['health_metrics']
+            
+            # If response.data is None or 'health_metrics' is not in response.data, return empty dict
+            if not response.data or 'health_metrics' not in response.data:
+                return {} 
+            return response.data['health_metrics']
         except Exception as e:
-            print(f"Error fetching memorized data: {str(e)}")
+            print(f"Error fetching memorized data for user {user_id}: {str(e)}")
+            return {} # Return empty dict on error
 
+    @staticmethod
+    async def get_body_simulator_state(user_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Retrieves the body simulator state and its last update timestamp for a user
+        from the 'health_metrics' table.
+        Returns a dict like {'state': <dict>, 'last_updated_at': <datetime_object>} or None.
+        """
+        try:
+            response = supabase_client.table('health_metrics')\
+                .select('health_metrics')\
+                .eq('user_id', user_id)\
+                .maybe_single()\
+                .execute()
+
+            if response.data and 'health_metrics' in response.data and response.data['health_metrics']:
+                health_metrics = response.data['health_metrics']
+                if 'body_simulator_data' in health_metrics and \
+                   'state' in health_metrics['body_simulator_data'] and \
+                   'last_updated_at' in health_metrics['body_simulator_data']:
+                    
+                    # Parse the ISO string timestamp back into a datetime object
+                    last_updated_at_str = health_metrics['body_simulator_data']['last_updated_at']
+                    # Ensure last_updated_at is timezone-aware (UTC)
+                    last_updated_at_dt = datetime.fromisoformat(last_updated_at_str.replace('Z', '+00:00'))
+                    if last_updated_at_dt.tzinfo is None:
+                        last_updated_at_dt = last_updated_at_dt.replace(tzinfo=timezone.utc)
+                        
+                    return {
+                        'state': health_metrics['body_simulator_data']['state'],
+                        'last_updated_at': last_updated_at_dt
+                    }
+            return None  # No data, no health_metrics, or no body_simulator_data
+        except Exception as e:
+            print(f"Error retrieving body simulator state for user {user_id}: {str(e)}")
+            return None
+
+    @staticmethod
+    async def store_body_simulator_state(user_id: str, state: Dict[str, Any], timestamp: datetime) -> None:
+        """
+        Stores the body simulator state and its update timestamp into the 'health_metrics' table
+        under a 'body_simulator_data' key.
+        """
+        try:
+            # Ensure timestamp is timezone-aware and in UTC for consistent storage
+            if timestamp.tzinfo is None:
+                aware_timestamp = timestamp.replace(tzinfo=timezone.utc)
+            else:
+                aware_timestamp = timestamp.astimezone(timezone.utc)
+            
+            timestamp_str = aware_timestamp.isoformat()
+
+            # Fetch existing health_metrics or initialize if not present
+            response = supabase_client.table('health_metrics')\
+                .select('health_metrics')\
+                .eq('user_id', user_id)\
+                .maybe_single()\
+                .execute()
+
+            current_health_metrics = {}
+            if response.data and 'health_metrics' in response.data and response.data['health_metrics']:
+                current_health_metrics = response.data['health_metrics']
+            
+            # Ensure the main keys exist
+            if 'user_input_data' not in current_health_metrics:
+                current_health_metrics['user_input_data'] = {}
+            if 'auto_detected_data' not in current_health_metrics:
+                current_health_metrics['auto_detected_data'] = {}
+            if 'environmental_data' not in current_health_metrics:
+                current_health_metrics['environmental_data'] = {}
+
+            # Add or update body_simulator_data
+            current_health_metrics['body_simulator_data'] = {
+                'state': state,
+                'last_updated_at': timestamp_str # Store as ISO string
+            }
+            
+            # Upsert the entire health_metrics object
+            # Note: Supabase upsert requires a primary key or unique constraint to be defined
+            # Assuming 'user_id' is the primary key for 'health_metrics' table
+            upsert_response = supabase_client.table('health_metrics')\
+                .upsert({
+                    'user_id': user_id, 
+                    'health_metrics': current_health_metrics,
+                    'updated_at': datetime.now(timezone.utc).isoformat() # Update the main row's updated_at
+                })\
+                .execute()
+            
+            if upsert_response.data:
+                print(f"Successfully stored body simulator state for user {user_id}")
+            else:
+                print(f"Warning/Error: Storing body simulator state for user {user_id} did not return data. Response: {upsert_response}")
+
+
+        except Exception as e:
+            print(f"Error storing body simulator state for user {user_id}: {str(e)}")
     
     @staticmethod
     async def create_chat_room_for_user(user_id: str) -> dict:
