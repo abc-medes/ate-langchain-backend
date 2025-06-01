@@ -37,12 +37,12 @@ async def generate_health_chat(
             prompt=request.prompt
         )
 
-        # asyncio.create_task(
-        #     llm_service_instance.generate_personalized_body_simulator(
-        #         user_id=user_id,
-        #         user_input=request.prompt
-        #     )
-        # )
+        asyncio.create_task(
+            llm_service_instance.generate_body_simulator_update(
+                user_id=user_id,
+                user_input=request.prompt
+            )
+        )
         
         return StreamingResponse(streaming_feedback_generator, media_type="text/plain")
     except Exception as e:
@@ -67,6 +67,7 @@ async def generate_memory_chat(
         raise HTTPException(status_code=500, detail=str(e))
     
 
+# [DEPRECATED] This is no longer used.
 @router.post("/create-room")
 async def create_chat_room(
     user_id: str = Depends(AuthService.verify_token)

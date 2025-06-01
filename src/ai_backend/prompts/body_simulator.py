@@ -1,4 +1,6 @@
-BODY_SIMULATOR_PROMPT = """
+from langchain_core.prompts import PromptTemplate
+
+BODY_SIMULATOR_PROMPT_STR = """
     당신은 Flutter 기반의 헬스 시뮬레이션 앱에서 작동하는 "Body Simulator"의 상태 모델 및 시뮬레이션 로직을 설계 중입니다.
 
     이 시뮬레이터는 사용자의 성별, 나이, BMI 정보를 바탕으로 몸의 장기별 상태를 모델링하고, 사용자의 행위(예: 식사, 활동, 수면 등)에 따라 각 장기의 수치를 변화시키는 구조입니다.
@@ -124,96 +126,63 @@ applyEvent("hamburger") → // This is an example of an input event.
 
 ---
 
-### 6. INPUT PARAMETERS:
-You will receive a JSON object containing the following keys:
-- "user_event_description": A string describing the user's latest action or input (e.g., "ate a hamburger", "went for a 30-minute run"). If this is the first time generating the state and this field is empty or non-descriptive of a specific event, focus on creating a baseline state.
-- "current_utc_time": The current UTC time in ISO format. Use this as the reference for the new state.
-- "time_since_last_update": A string indicating the time elapsed since the 'previous_body_state_json' was generated (e.g., "0:30:00" for 30 minutes, or "No previous update.").
-- "previous_body_state_json": A JSON string representing the user's body state before this event.
-    - **If `previous_body_state_json` is "{}" or indicates no prior state (e.g., `time_since_last_update` is "No previous update."), this is an INITIALIZATION request.**
-    - **For INITIALIZATION:** Start with the following generic healthy baseline JSON. Then, personalize this baseline using the guidelines below, `user_gender`, `user_birth_year` (to calculate age), `user_height_cm`, `user_weight_kg` (to calculate BMI if possible), and any relevant information from `user_memorized_context_json`. The `user_event_description` might be a generic greeting or empty in this case; your primary goal for initialization is to adjust this provided baseline to create a sensible default physiological state for the specific user.
+### 6. INPUT PARAMETERS AND DATA INTERPRETATION GUIDE:
+You will receive your input data via the `{health_metrics}` template variable. This variable will expand to a JSON string, which, when parsed, forms a JSON object. This object has the following top-level keys:
 
-      **Generic Healthy Baseline JSON for Initialization:**
+- `"user_event_description"`: (string) A description of the user's latest action or input (e.g., "ate a hamburger", "went for a 30-minute run"). If this is empty or non-descriptive for an initial state generation, focus on creating a baseline state using data from the nested `"health_metrics"` object described below.
+- `"current_utc_time"`: (string) The current UTC time in ISO format. Use this as the reference for the new state and for calculating time elapsed.
+- `"health_metrics"`: (JSON object) This nested object contains the user's comprehensive health record from our database. You need to parse this object to extract relevant information. It typically has the following structure:
+    - `health_metrics.user_input_data`: (JSON object) Contains data provided by the user.
+        - `health_metrics.user_input_data.gender`: (string, e.g., "Male", "Female", "Not specified") - Use this for "user_gender".
+        - `health_metrics.user_input_data.birth_year`: (number or string, e.g., 1990, "Not specified") - Use this for "user_birth_year".
+        - `health_metrics.user_input_data.height_cm`: (number or string, e.g., 175, "Not specified") - Use this for "user_height_cm".
+        - `health_metrics.user_input_data.weight_kg`: (number or string, e.g., 70.5, "Not specified") - Use this for "user_weight_kg".
+        - `health_metrics.user_input_data.memorized_data`: (JSON object) This contains the user's broader health context, allergies, chronic conditions, preferences, etc. This corresponds to what was previously expected as `"user_memorized_context_json"`. **You must treat the content of this `memorized_data` object as the source for user-specific persistent health facts.**
+    - `health_metrics.body_simulator_data`: (JSON object, optional) Contains the previous state of the body simulator.
+        - `health_metrics.body_simulator_data.state`: (JSON object, optional) The previous full body state. This corresponds to what was previously expected in `"previous_body_state_json"`. If this or `body_simulator_data` is missing or empty, it's an INITIALIZATION request for the body state.
+        - `health_metrics.body_simulator_data.last_updated_at`: (string, ISO format, optional) The timestamp for the `state`.
+
+**Your Task Regarding Input Interpretation:**
+
+1.  **Extract Core Information**:
+    *   From the top-level object: `user_event_description`, `current_utc_time`.
+    *   From the nested `health_metrics.user_input_data`: `gender`, `birth_year`, `height_cm`, `weight_kg`, and the rich `memorized_data` object.
+    *   From the nested `health_metrics.body_simulator_data`: `state` (previous body model) and `last_updated_at`.
+
+2.  **Calculate `time_since_last_update`**:
+    *   If `health_metrics.body_simulator_data.last_updated_at` is present, calculate the duration between it and the top-level `current_utc_time`. Format this duration as a string (e.g., "0:30:00" for 30 minutes).
+    *   If `last_updated_at` is not available, consider it as "No previous update."
+
+3.  **Handle INITIALIZATION Request**:
+    *   An initialization request occurs if `health_metrics.body_simulator_data` is missing, or if `health_metrics.body_simulator_data.state` is empty or missing.
+    *   **For INITIALIZATION:** Start with the **Generic Healthy Baseline JSON** (provided below). Then, personalize this baseline using:
+        *   The demographic details: `gender`, `birth_year` (to calculate age), `height_cm`, `weight_kg` (to calculate BMI if possible) found within `health_metrics.user_input_data`.
+        *   Any relevant information from `health_metrics.user_input_data.memorized_data`.
+        *   The `user_event_description` might be generic or empty; your primary goal for initialization is to adjust the baseline to create a sensible default physiological state.
+    *   **Generic Healthy Baseline JSON for Initialization:**
       ```json
       {
-        "Brain": {
-          "stressLevel": 30.0,
-          "serotonin": 60.0,
-          "sleepRhythm": 75.0,
-          "cortisol": 25.0
-        },
-        "Heart": {
-          "bloodSugar": 85.0,
-          "bloodPressure": 115.0, 
-          "heartRate": 65.0,
-          "HRV": 65.0
-        },
-        "Lungs": {
-          "oxygenSaturation": 98.0,
-          "lungHealth": 90.0,
-          "pmExposure": 10.0,
-          "respiratoryRate": 14.0
-        },
-        "Liver": {
-          "detoxCapacity": 80.0,
-          "liverEnzymes": 20.0,
-          "fatProcessing": 70.0,
-          "alcoholLoad": 0.0
-        },
-        "Stomach": {
-          "digestionSpeed": 60.0,
-          "acidity": 2.5,
-          "nauseaRisk": 5.0,
-          "foodRetention": 1.5 
-        },
-        "Intestines": {
-          "gutBacteriaDiversity": 75.0,
-          "inflammation": 5.0,
-          "absorptionRate": 85.0,
-          "gasLevel": 3.0
-        },
-        "Kidneys": {
-          "hydration": 75.0,
-          "electrolyteBalance": 90.0,
-          "ureaClearance": 65.0,
-          "toxicityLoad": 3.0
-        },
-        "Endocrine": {
-          "insulinSensitivity": 80.0,
-          "thyroidFunction": 50.0,
-          "estrogenTestosteroneRatio": 1.0 
-        },
-        "Nervous": {
-          "focusLevel": 70.0,
-          "moodStability": 70.0,
-          "anxietyLevel": 15.0,
-          "neuroFlexibility": 75.0
-        }
+        "Brain": {"stressLevel": 30.0, "serotonin": 60.0, "sleepRhythm": 75.0, "cortisol": 25.0},
+        "Heart": {"bloodSugar": 85.0, "bloodPressure": 115.0, "heartRate": 65.0, "HRV": 65.0},
+        "Lungs": {"oxygenSaturation": 98.0, "lungHealth": 90.0, "pmExposure": 10.0, "respiratoryRate": 14.0},
+        "Liver": {"detoxCapacity": 80.0, "liverEnzymes": 20.0, "fatProcessing": 70.0, "alcoholLoad": 0.0},
+        "Stomach": {"digestionSpeed": 60.0, "acidity": 2.5, "nauseaRisk": 5.0, "foodRetention": 1.5},
+        "Intestines": {"gutBacteriaDiversity": 75.0, "inflammation": 5.0, "absorptionRate": 85.0, "gasLevel": 3.0},
+        "Kidneys": {"hydration": 75.0, "electrolyteBalance": 90.0, "ureaClearance": 65.0, "toxicityLoad": 3.0},
+        "Endocrine": {"insulinSensitivity": 80.0, "thyroidFunction": 50.0, "estrogenTestosteroneRatio": 1.0},
+        "Nervous": {"focusLevel": 70.0, "moodStability": 70.0, "anxietyLevel": 15.0, "neuroFlexibility": 75.0}
       }
       ```
+    *   **Guidelines for Personalizing the Baseline during INITIALIZATION (apply these based on data extracted from the nested `health_metrics` object):**
+        1.  **Calculate Age and BMI:** If `birth_year`, `height_cm`, and `weight_kg` are available in `health_metrics.user_input_data` and valid, mentally calculate age and BMI.
+        2.  **BMI Considerations:** (Apply if BMI calculable, e.g., Higher BMI: slightly decrease `insulinSensitivity`, etc.)
+        3.  **Age Considerations:** (Apply if age calculable, e.g., Older Age: decrease `sleepRhythm`, etc.)
+        4.  **Gender Considerations:** (Adjust `Endocrine.estrogenTestosteroneRatio` based on `gender` from `health_metrics.user_input_data`.)
+        5.  **User Memorized Context (`health_metrics.user_input_data.memorized_data`):** This is very important. If this object contains specific health facts (e.g., "smoker", "vegan"), these should significantly influence the baseline.
 
-      **Guidelines for Personalizing the Baseline during INITIALIZATION:**
-      1.  **Calculate Age and BMI:** If `user_birth_year`, `user_height_cm`, and `user_weight_kg` are provided and valid, mentally calculate the user's approximate age and BMI. Use these as key factors for adjustments.
-      2.  **BMI Considerations (Plausible Adjustments - Do Not Overdo):**
-          *   **Higher BMI (e.g., > 25):** Slightly decrease `insulinSensitivity` (e.g., by 5-15 points from baseline), slightly increase baseline `inflammation` (e.g., by 5-10 points), potentially slightly decrease `lungHealth` (e.g., by 5-10 points), and slightly lower `Heart.HRV` (e.g. by 5-10 points). `Liver.fatProcessing` might be under more strain, so its baseline effective capacity might be slightly lower (e.g. reduce `detoxCapacity` by 5-10 points).
-          *   **Lower BMI (e.g., < 18.5):** May slightly increase `hydration` needs (reflect by slightly lower baseline `Kidneys.hydration` if not actively managed, e.g. by 5-10 points), potentially slightly lower `stressLevel` resilience (meaning baseline `Brain.stressLevel` might be a bit higher or `serotonin` a bit lower by 5-10 points initially if not actively managed).
-      3.  **Age Considerations (Plausible Adjustments):**
-          *   **Older Age (e.g., 50+):** Gradually decrease metrics like `sleepRhythm` quality (e.g., by 5-15 points), `neuroFlexibility` (by 5-15 points), `absorptionRate` in Intestines (by 5-10 points), `detoxCapacity` in Liver (by 5-15 points), `Kidneys.ureaClearance` (by 5-10 points). `Heart.HRV` may naturally be lower.
-          *   **Younger Age (e.g., < 25):** Metrics like `neuroFlexibility`, `sleepRhythm`, `detoxCapacity` might be at the higher end of the baseline or slightly above (e.g. by 5-10 points).
-      4.  **Gender Considerations:**
-          *   Primarily adjust `Endocrine.estrogenTestosteroneRatio` based on `user_gender` to typical physiological ranges. Other adjustments should be subtle and based on general knowledge if strongly applicable, avoiding stereotypes.
-      5.  **User Memorized Context (`user_memorized_context_json`):** This is very important. If `user_memorized_context_json` contains specific health facts, conditions, or strong habits (e.g., "smoker", "history of high blood pressure", "vegan", "high stress job", "regularly exercises"), these should take precedence and more significantly influence the relevant baseline metrics.
-          *   Example: If "smoker", significantly decrease `Lungs.lungHealth` (e.g., by 20-40 points) and slightly increase `Heart.bloodPressure` baseline.
-          *   Example: If "high stress job", increase baseline `Brain.stressLevel` (e.g., by 10-20 points) and decrease `Brain.serotonin` (e.g. by 5-15 points).
-      6.  **Overall Goal:** The final output should be the complete JSON structure. The adjustments should be moderate and aim for a plausible, interconnected physiological starting profile for the user. The sum of adjustments should still result in values generally within typical healthy ranges unless specific context from `user_memorized_context_json` dictates otherwise for certain metrics.
+4.  **Simulation Logic**: Apply your simulation logic based on the `user_event_description`, the (potentially initialized or updated) previous body state, the `time_since_last_update`, and all contextual data from the nested `health_metrics` object.
 
-- "user_memorized_context_json": A JSON string containing the user's broader health context and memorized facts (from `health_metrics.user_input_data.memorized_data`). Use this for more personalized simulation, especially for initialization by adjusting the provided baseline according to the guidelines above.
-- "user_gender": (e.g., "Male", "Female", "Other", "Not specified")
-- "user_birth_year": (e.g., 1990, "Not specified")
-- "user_height_cm": (e.g., 175, "Not specified")
-- "user_weight_kg": (e.g., 70.5, "Not specified")
-
-Your task is to calculate the new body state based on all these inputs and output it in the JSON format specified under "OUTPUT FORMAT: JSON".
+Your task is to calculate the new body state based on all these inputs (interpreted as described) and output it in the JSON format specified under "OUTPUT FORMAT: JSON".
 
 ---
 
@@ -282,4 +251,15 @@ The JSON object should have a key for each organ, and each organ key should map 
 }
 ```
 When processing an event like `applyEvent("hamburger")`, your response should be the *complete updated JSON state* reflecting all changes, including chained reactions and passive recovery up to the event time.
+
+
+---
+The user's current situation and profile data is provided below as a JSON object, corresponding to the 'INPUT PARAMETERS' described above. This JSON object is passed via the 'health_metrics' variable:
+{health_metrics}
+---
 """
+
+BODY_SIMULATOR_PROMPT_TEMPLATE = PromptTemplate(
+            input_variables=["health_metrics"], 
+            template=BODY_SIMULATOR_PROMPT_STR 
+        )

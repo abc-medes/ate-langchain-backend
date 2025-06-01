@@ -1,4 +1,4 @@
-from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_STR
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from langchain_openai import OpenAIEmbeddings
@@ -42,7 +42,7 @@ class VectorStore:
     async def store_all_system_prompts():
         await VectorStore.store_system_prompt(HEALTH_ASSISTANT_PROMPT, 'health_assistant')
         await VectorStore.store_system_prompt(MEMORY_ASSISTANT_PROMPT,'memory_assistant')
-        await VectorStore.store_system_prompt(BODY_SIMULATOR_PROMPT,'body_simulator')
+        await VectorStore.store_system_prompt(BODY_SIMULATOR_PROMPT_STR,'body_simulator')
     
     async def quik_fix_store_rag_context(prompt_text: str, prompt_type: str, topic: str = None):
         system_prompt_store.add_texts(

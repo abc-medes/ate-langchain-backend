@@ -8,6 +8,7 @@ from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.prompts.main_chat_template import MAIN_CHAT_PROMPT_TEMPLATE
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
 from ai_backend.services.chat_service import ChatService
 from ai_backend.utils.chat_utils import ChatUtils
 from ai_backend.config import OPENAI_API_KEY
@@ -20,7 +21,6 @@ from langchain.memory import ConversationSummaryBufferMemory
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from langgraph.graph import StateGraph, START, END
 from langchain_core.runnables import RunnableConfig
-from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT
 
 
 
@@ -47,8 +47,7 @@ class LLMService:
         self.conversational_graph = workflow.compile()
 
         self.body_simulator_parser = JsonOutputParser()
-        self.body_simulator_runnable = BODY_SIMULATOR_PROMPT | self.non_streaming_llm | self.body_simulator_parser
-
+        self.body_simulator_runnable = BODY_SIMULATOR_PROMPT_TEMPLATE | self.non_streaming_llm | self.body_simulator_parser
 
 
     async def process_input_for_long_term_memory(self, user_id: str, user_input: str) -> None:
@@ -86,10 +85,6 @@ class LLMService:
         self,
         user_id: str,
         user_input: str,
-        gender: Optional[str] = None,
-        birth_year: Optional[int] = None,
-        height_cm: Optional[int] = None,
-        weight_kg: Optional[float] = None
     ) -> Optional[Dict[str, Any]]:
         """
         Generates an updated body simulator state based on user input, time elapsed,
@@ -97,45 +92,27 @@ class LLMService:
         """
         with trace(name="generate_body_simulator_update"):
             try:
-                current_time = datetime.datetime.now(datetime.timezone.utc)
+                current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 
-                prior_state_data = await ChatService.get_body_simulator_state(user_id)
-                
-                previous_simulator_state_str = "{}"
-                time_since_last_update_str = "No previous update."
+                raw_health_metrics_from_db = await ChatService.get_memorized_data(user_id)
+                if not isinstance(raw_health_metrics_from_db, dict): # Ensure it's a dict, default if not
+                    print(f"Warning: get_memorized_data for user {user_id} did not return a dict. Using empty dict. Response: {raw_health_metrics_from_db}")
+                    raw_health_metrics_from_db = {}
 
-                if prior_state_data and prior_state_data.get('state') and prior_state_data.get('last_updated_at'):
-                    previous_simulator_state = prior_state_data['state']
-                    last_updated_at = prior_state_data['last_updated_at']
-                    
-                    if last_updated_at.tzinfo is None:
-                        last_updated_at = last_updated_at.replace(tzinfo=datetime.timezone.utc)
-                        
-                    time_elapsed = current_time - last_updated_at
-                    time_since_last_update_str = str(time_elapsed)
-                    previous_simulator_state_str = json.dumps(previous_simulator_state, indent=2)
-                else:
-                    print(f"No prior body simulator state found for user {user_id}. Will generate initial state.")
-
-
-                memorized_data = await ChatService.get_memorized_data(user_id)
-                persistent_health_data_str = json.dumps(memorized_data, indent=2) if memorized_data else "{}"
-
-                simulator_input = {
+                data_for_prompt_template = {
                     "user_event_description": user_input,
-                    "current_utc_time": current_time.isoformat(),
-                    "time_since_last_update": time_since_last_update_str,
-                    "previous_body_state_json": previous_simulator_state_str,
-                    "user_memorized_context_json": persistent_health_data_str,
-                    "user_gender": gender or "Not specified",
-                    "user_birth_year": birth_year or "Not specified",
-                    "user_height_cm": height_cm or "Not specified",
-                    "user_weight_kg": weight_kg or "Not specified",
+                    "current_utc_time": current_time_utc.isoformat(),
+                    "health_metrics": raw_health_metrics_from_db
                 }
                 
-                print(f"DEBUG: Body Simulator Input for user {user_id}: {json.dumps(simulator_input, indent=2)}")
+                json_string_for_prompt_variable = json.dumps(data_for_prompt_template, indent=2)
+                
+                print(f"DEBUG: Body Simulator input JSON string for prompt variable (user {user_id}): {json_string_for_prompt_variable}")
 
-                new_body_state_json = await self.body_simulator_runnable.ainvoke(simulator_input)
+                # The chain expects a dictionary where the key matches the template's input_variable
+                chain_payload = {"health_metrics": json_string_for_prompt_variable} 
+                
+                new_body_state_json = await self.body_simulator_runnable.ainvoke(chain_payload)
                 
                 print(f"DEBUG: Raw LLM Output for Body Simulator (user {user_id}): {new_body_state_json}")
 
@@ -150,15 +127,17 @@ class LLMService:
                     else:
                         return None
 
-
-                await ChatService.store_body_simulator_state(user_id, new_body_state_json, current_time)
-                print(f"Stored new body simulator state for user {user_id} at {current_time.isoformat()}")
+                await ChatService.store_body_simulator_state(user_id, new_body_state_json, current_time_utc)
+                print(f"Stored new body simulator state for user {user_id} at {current_time_utc.isoformat()}")
 
                 return new_body_state_json
 
             except Exception as e:
                 print(f"Error in generate_body_simulator_update for user {user_id}: {str(e)}")
+                # import traceback 
+                # traceback.print_exc()
                 return None
+
 
 
     async def generate_contextual_health_response(

@@ -2,7 +2,7 @@ import re
 import json
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 
-from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_STR
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.utils.chat_utils import ChatUtils
 from langchain_core.documents import Document
@@ -497,7 +497,7 @@ class ChatService:
             if existing_body_simulator_prompt and existing_body_simulator_prompt.data:
                 embedding_body_simulator_vector = existing_body_simulator_prompt.data["embedding"]
             else:
-                embedding_body_simulator_vector = embeddings.embed_query(BODY_SIMULATOR_PROMPT)
+                embedding_body_simulator_vector = embeddings.embed_query(BODY_SIMULATOR_PROMPT_STR)
                
             vector_health_assistant_data = {
                 "user_id": user_id,
@@ -514,7 +514,7 @@ class ChatService:
             vector_data_body_simulator = {
                 "user_id": user_id,
                 "chat_room_id": created_room["id"],
-                "content": BODY_SIMULATOR_PROMPT,
+                "content": BODY_SIMULATOR_PROMPT_STR,
                 "embedding": embedding_body_simulator_vector,
                 "type": "system_prompt",
                 "source": "system",
