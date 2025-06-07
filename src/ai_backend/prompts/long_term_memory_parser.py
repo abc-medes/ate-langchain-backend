@@ -2,23 +2,29 @@
 from langchain_core.prompts import PromptTemplate
 
 LONG_TERM_MEMORY_PARSER_TEMPLATE = PromptTemplate(
-    input_variables=["user_input"],
+    input_variables=["user_input", "utc_timestamp", "local_timestamp_str"],
     template="""
 You are an AI assistant specialized in analyzing user health-related input.
 Your primary goal is to determine if the input describes a **long-term, persistent health fact** about the user, or if it describes a **temporary event or state**.
+Consider the provided timestamps to help contextualize the input.
+
+**Timestamps provided:**
+- UTC Timestamp: {utc_timestamp} (The universal time this input was processed)
+- User's Local Timestamp: {local_timestamp_str} (The user's local time when they provided the input, if available)
 
 **Long-term, persistent health facts include:**
 - Diagnosed chronic conditions (e.g., "I have diabetes", "I am lactose intolerant")
 - Allergies (e.g., "I'm allergic to peanuts", "Penicillin gives me a rash")
 - Established dietary restrictions or preferences (e.g., "I am a vegan", "I avoid gluten")
 - Significant past surgeries or medical history if relevant to ongoing health.
+- These facts are generally true regardless of the exact current timestamp.
 
 **Temporary events or states include:**
-- What the user ate or drank recently (e.g., "I had a hamburger for lunch", "I drank a cup of tea")
-- Current feelings or symptoms unless they are explicitly stated as chronic or recurring (e.g., "I feel tired today", "My stomach hurts right now")
-- One-time activities (e.g., "I went for a walk today")
+- What the user ate or drank recently (e.g., "I had a hamburger for lunch today", "I drank a cup of tea this morning") - these are often tied to the local_timestamp.
+- Current feelings or symptoms unless they are explicitly stated as chronic or recurring (e.g., "I feel tired today at 2 PM", "My stomach hurts right now") - these are often tied to the local_timestamp.
+- One-time activities (e.g., "I went for a walk this afternoon") - often tied to the local_timestamp.
 
-Based on the user's input, provide a JSON response with the following fields:
+Based on the user's input and the context from the timestamps, provide a JSON response with the following fields:
 - "is_long_term_memory": boolean (true if the input primarily describes a persistent health fact, false if it's primarily a temporary event/state)
 - "category": string (if "is_long_term_memory" is true, classify as "condition", "allergy", "preference", "medical_history"; if false, classify as "dietary_intake", "temporary_symptom", "activity", "mood", "other_event")
 - "insights": array of objects (ONLY if "is_long_term_memory" is true AND relevant insights are found. Format each insight as specified. If no long-term insights, provide an empty array or null):
@@ -29,10 +35,11 @@ Based on the user's input, provide a JSON response with the following fields:
       "confidence": float (0.0-1.0, your confidence in this extraction)
     }}
   ]
-- "summary_of_input": string (a brief, neutral summary of the user's input)
+- "summary_of_input": string (a brief, neutral summary of the user's input, potentially noting the local time if it's highly relevant to a temporary event)
 
-**Example 1:**
+**Example 1 (Persistent Fact):**
 User input: "I was diagnosed with type 2 diabetes last year, and I'm also allergic to shellfish."
+(Timestamps: UTC: 2023-10-27T10:00:00Z, Local: 2023-10-27T19:00:00+09:00)
 Your JSON response:
 {{
   "is_long_term_memory": true,
@@ -44,18 +51,20 @@ Your JSON response:
   "summary_of_input": "User reports having type 2 diabetes (diagnosed last year) and a shellfish allergy."
 }}
 
-**Example 2:**
+**Example 2 (Temporary Event):**
 User input: "Just finished a big burger and fries for lunch. Feeling a bit heavy."
+(Timestamps: UTC: 2023-10-27T04:30:00Z, Local: 2023-10-27T13:30:00+09:00)
 Your JSON response:
 {{
   "is_long_term_memory": false,
   "category": "dietary_intake_and_temporary_symptom",
   "insights": [],
-  "summary_of_input": "User ate a burger and fries for lunch and is feeling heavy."
+  "summary_of_input": "User ate a burger and fries for lunch around 1:30 PM local time and is feeling heavy."
 }}
 
-**Example 3:**
+**Example 3 (Persistent Fact with Context):**
 User input: "The doctor said I have hypertension and I need to cut down on salt."
+(Timestamps: UTC: 2023-10-27T14:00:00Z, Local: 2023-10-27T17:00:00-07:00)
 Your JSON response:
 {{
   "is_long_term_memory": true,

@@ -2,7 +2,12 @@
 
 import asyncio
 from http.client import HTTPException
+
+from langsmith import Client
+from supabase import create_client
+from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL
 from ai_backend.services.auth_service import AuthService
+from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.chat_service import ChatService
 from ai_backend.services.llm_service import LLMService
 from fastapi.responses import StreamingResponse
@@ -12,15 +17,33 @@ from typing import Optional
 
 router = APIRouter()
 
-llm_service_singleton = LLMService()
+try:
+    supabase_client_singleton: Client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
+except Exception as e:
+    print(f"FATAL: Could not initialize Supabase client. {e}")
+    # In a real production app, you might want the app to fail to start if the DB is down.
+    supabase_client_singleton = None
+
+body_simulator_service_singleton = BodySimulatorService(db_client=supabase_client_singleton)
+chat_service_singleton = ChatService(db_client=supabase_client_singleton)
+llm_service_singleton = LLMService(body_simulator_service=body_simulator_service_singleton, chat_service=chat_service_singleton)
 
 def get_llm_service() -> LLMService:
     """Dependency to get the singleton LLMService instance."""
     return llm_service_singleton
 
+def get_chat_service() -> ChatService:
+    """Dependency to get the singleton ChatService instance."""
+    return chat_service_singleton
+
+def get_body_simulator_service() -> BodySimulatorService:
+    """Dependency to get the singleton BodySimulatorService instance."""
+    return body_simulator_service_singleton
+
 class ChatRequest(BaseModel):
     prompt: str
     ai_prompt: Optional[str] = None
+    local_timestamp: Optional[str] = None
 
 @router.post("/generate/health")
 async def generate_health_chat(
@@ -34,19 +57,48 @@ async def generate_health_chat(
                 
         streaming_feedback_generator = llm_service_instance.generate_contextual_health_response(
             user_id=user_id,
-            prompt=request.prompt
+            prompt=request.prompt,
+            local_timestamp_str=request.local_timestamp
         )
 
         asyncio.create_task(
             llm_service_instance.generate_body_simulator_update(
                 user_id=user_id,
-                user_input=request.prompt
+                user_input=request.prompt,
+                local_timestamp_str=request.local_timestamp
             )
         )
         
         return StreamingResponse(streaming_feedback_generator, media_type="text/plain")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    
+@router.post("/initialize/body-simulator")
+async def initialize_body_simulator(
+    user_id: str = Depends(AuthService.verify_token),
+    local_timestamp_str: Optional[str] = None,
+    llm_service_instance: LLMService = Depends(get_llm_service)
+):
+    """
+    Initializes the body simulator state for a user after onboarding.
+    This endpoint should be called once when the user submits their initial profile data.
+    """
+    try:
+        await AuthService.verify_user_access(user_id)
+
+        initial_state = await llm_service_instance.initialize_body_simulator_for_user(
+            user_id=user_id,
+            local_timestamp_str=local_timestamp_str
+        )
+
+        if initial_state:
+            return {"status": "success", "message": "Body simulator initialized successfully.", "initial_state": initial_state}
+        else:
+            raise HTTPException(status_code=500, detail="Failed to initialize body simulator.")
+
+    except Exception as e:
+        print(f"Error in initialize_body_simulator endpoint for user {user_id}: {str(e)}")
+        raise HTTPException(status_code=500, detail="An unexpected error occurred.")
     
 @router.post("/generate/memory")
 async def generate_memory_chat(
@@ -67,19 +119,6 @@ async def generate_memory_chat(
         raise HTTPException(status_code=500, detail=str(e))
     
 
-# [DEPRECATED] This is no longer used.
-@router.post("/create-room")
-async def create_chat_room(
-    user_id: str = Depends(AuthService.verify_token)
-):
-    """Create a new chat room for the authenticated user."""
-    try:
-        await AuthService.verify_user_access(user_id)
-        
-        chat_room = await ChatService.create_chat_room_for_user(user_id)
-        return {"chat_room": chat_room}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/generate/rag/food-data")
 async def generate_rag_chat(request: ChatRequest):

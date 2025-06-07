@@ -25,7 +25,7 @@ class AuthService:
             token = authorization.replace('Bearer ', '')
             
             user = supabase.auth.get_user(token)
-            
+
             if not user:
                 raise HTTPException(
                     status_code=401,
