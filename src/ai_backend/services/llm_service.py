@@ -188,13 +188,13 @@ class LLMService:
                 if not isinstance(raw_health_metrics_from_db, dict): # Ensure it's a dict, default if not
                     print(f"Warning: get_memorized_data for user {user_id} did not return a dict. Using empty dict. Response: {raw_health_metrics_from_db}")
                     raw_health_metrics_from_db = {}
-                health_metrics_for_prompt = json.dumps(raw_health_metrics_from_db)
+                health_metrics_for_prompt = json.dumps(raw_health_metrics_from_db, default=str)
 
                 body_simulator_data = await self.body_simulator_service.get_user_body_state(user_id)
                 if not isinstance(body_simulator_data, dict):
                     print(f"Warning: get_user_body_state for user {user_id} did not return a dict. Using empty dict. Response: {body_simulator_data}")
                     body_simulator_data = {}
-                body_simulator_data_for_prompt = json.dumps(body_simulator_data)
+                body_simulator_data_for_prompt = json.dumps(body_simulator_data, default=str)
 
                 print(f"DEBUG: Body Simulator data for prompt (user {user_id}): {body_simulator_data_for_prompt}")
 
@@ -213,14 +213,7 @@ class LLMService:
                     "should_initialize_body_simulator": False
                 }
                 
-                json_string_for_prompt_variable = json.dumps(data_for_prompt_template, indent=2)
-                
-                print(f"DEBUG: Body Simulator input JSON string for prompt variable (user {user_id}): {json_string_for_prompt_variable}")
-
-                # The chain expects a dictionary where the key matches the template's input_variable
-                chain_payload = {"health_metrics": json_string_for_prompt_variable} 
-                
-                new_body_state_json = await self.body_simulator_runnable.ainvoke(chain_payload)
+                new_body_state_json = await self.body_simulator_runnable.ainvoke(data_for_prompt_template)
                 
                 print(f"DEBUG: Raw LLM Output for Body Simulator (user {user_id}): {new_body_state_json}")
 
