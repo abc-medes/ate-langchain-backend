@@ -17,6 +17,7 @@ Consider the provided timestamps to help contextualize the input.
 - Allergies (e.g., "I'm allergic to peanuts", "Penicillin gives me a rash")
 - Established dietary restrictions or preferences (e.g., "I am a vegan", "I avoid gluten")
 - Significant past surgeries or medical history if relevant to ongoing health.
+- Established lifestyle routines or habits (e.g., "I work out 5 times a week", "I meditate every morning"). These are distinct from one-time activities.
 - These facts are generally true regardless of the exact current timestamp.
 
 **Temporary events or states include:**
@@ -26,11 +27,11 @@ Consider the provided timestamps to help contextualize the input.
 
 Based on the user's input and the context from the timestamps, provide a JSON response with the following fields:
 - "is_long_term_memory": boolean (true if the input primarily describes a persistent health fact, false if it's primarily a temporary event/state)
-- "category": string (if "is_long_term_memory" is true, classify as "condition", "allergy", "preference", "medical_history"; if false, classify as "dietary_intake", "temporary_symptom", "activity", "mood", "other_event")
+- "category": string or array of strings (if "is_long_term_memory" is true, classify using one or more from ["condition", "allergy", "dietary_restriction", "preference", "medical_history", "lifestyle_habit"]; if false, classify using one or more from ["dietary_intake", "temporary_symptom", "activity", "mood", "other_event"])
 - "insights": array of objects (ONLY if "is_long_term_memory" is true AND relevant insights are found. Format each insight as specified. If no long-term insights, provide an empty array or null):
   [
     {{
-      "type": "string (e.g., health_condition, allergy, food_preference, dietary_restriction)",
+      "type": "string (e.g., health_condition, allergy, food_preference, dietary_restriction, exercise_routine, sleep_habit)",
       "value": "string (the specific information extracted, e.g., 'type 2 diabetes', 'peanuts', 'vegan', 'avoid sodium')",
       "confidence": float (0.0-1.0, your confidence in this extraction)
     }}
@@ -43,7 +44,7 @@ User input: "I was diagnosed with type 2 diabetes last year, and I'm also allerg
 Your JSON response:
 {{
   "is_long_term_memory": true,
-  "category": "condition_and_allergy",
+  "category": ["condition", "allergy"],
   "insights": [
     {{ "type": "health_condition", "value": "type 2 diabetes", "confidence": 1.0 }},
     {{ "type": "allergy", "value": "shellfish", "confidence": 1.0 }}
@@ -57,7 +58,7 @@ User input: "Just finished a big burger and fries for lunch. Feeling a bit heavy
 Your JSON response:
 {{
   "is_long_term_memory": false,
-  "category": "dietary_intake_and_temporary_symptom",
+  "category": ["dietary_intake", "temporary_symptom"],
   "insights": [],
   "summary_of_input": "User ate a burger and fries for lunch around 1:30 PM local time and is feeling heavy."
 }}
@@ -68,12 +69,25 @@ User input: "The doctor said I have hypertension and I need to cut down on salt.
 Your JSON response:
 {{
   "is_long_term_memory": true,
-  "category": "condition_and_dietary_restriction",
+  "category": ["condition", "dietary_restriction"],
   "insights": [
     {{ "type": "health_condition", "value": "hypertension", "confidence": 1.0 }},
     {{ "type": "dietary_restriction", "value": "reduce salt intake", "confidence": 0.9 }}
   ],
   "summary_of_input": "User was diagnosed with hypertension and advised to reduce salt intake."
+}}
+
+**Example 4 (Lifestyle Habit):**
+User input: "I work out almost 5~6 days a week"
+(Timestamps: UTC: 2023-10-28T12:00:00Z, Local: 2023-10-28T08:00:00-04:00)
+Your JSON response:
+{{
+  "is_long_term_memory": true,
+  "category": "lifestyle_habit",
+  "insights": [
+    {{ "type": "exercise_routine", "value": "works out 5-6 days a week", "confidence": 0.95 }}
+  ],
+  "summary_of_input": "User reports working out 5-6 days per week as a routine."
 }}
 
 ---

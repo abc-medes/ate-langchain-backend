@@ -188,11 +188,17 @@ class LLMService:
                 if not isinstance(raw_health_metrics_from_db, dict): # Ensure it's a dict, default if not
                     print(f"Warning: get_memorized_data for user {user_id} did not return a dict. Using empty dict. Response: {raw_health_metrics_from_db}")
                     raw_health_metrics_from_db = {}
-
-                
-                print(f"DEBUG DELETE: User id: {user_id}")
+                health_metrics_for_prompt = json.dumps(raw_health_metrics_from_db)
 
                 body_simulator_data = await self.body_simulator_service.get_user_body_state(user_id)
+                if not isinstance(body_simulator_data, dict):
+                    print(f"Warning: get_user_body_state for user {user_id} did not return a dict. Using empty dict. Response: {body_simulator_data}")
+                    body_simulator_data = {}
+                body_simulator_data_for_prompt = json.dumps(body_simulator_data)
+
+                print(f"DEBUG: Body Simulator data for prompt (user {user_id}): {body_simulator_data_for_prompt}")
+
+
 
                 # body_simulator_data = "null"
                 # if body_simulator_data:
@@ -202,8 +208,8 @@ class LLMService:
                     "user_event_description": user_input,
                     "current_local_time": local_timestamp,
                     "current_utc_time": current_time_utc.isoformat(),
-                    "body_simulator_data": body_simulator_data,
-                    "health_metrics": raw_health_metrics_from_db,
+                    "body_simulator_data": body_simulator_data_for_prompt,
+                    "health_metrics": health_metrics_for_prompt,
                     "should_initialize_body_simulator": False
                 }
                 
