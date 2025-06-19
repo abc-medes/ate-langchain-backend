@@ -92,6 +92,6 @@ Your JSON response:
 
 ---
 User input to analyze:
-"{user_input}"
+<|user|>`{user_input}`</|user|>   # ← 위험 입력을 고립
 """
 )

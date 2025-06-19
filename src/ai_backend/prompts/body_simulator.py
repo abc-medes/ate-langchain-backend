@@ -214,13 +214,13 @@ When processing an event, your response should be the *complete updated JSON sta
 INPUT DATA:
 
 User Event Description:
-`{user_event_description}`
+<|user|>`{user_event_description}`</|user|>   # ← 위험 입력을 고립
 
 Current Local Time (User's Perspective):
-`{current_local_time}`
+<|local_time|>`{current_local_time}`</|local_time|>   # ← 위험 입력을 고립
 
 Current UTC Time (Reference for Simulation):
-`{current_utc_time}`
+<|utc_time|>`{current_utc_time}`</|utc_time|>   # ← 위험 입력을 고립
 
 Previous Body Simulator Data (null if this is an initialization request):
 `{body_simulator_data}`

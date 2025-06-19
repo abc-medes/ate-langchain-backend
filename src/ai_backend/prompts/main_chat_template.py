@@ -25,7 +25,7 @@ Conversation History (Recent messages and summary of older ones):
 {chat_history}
 
 User's Current Input:
-Human: {user_input}
+Human: <|user|>`{user_input}`</|user|>   # ← 위험 입력을 고립
 AI:""")
 
 MAIN_CHAT_PROMPT_TEMPLATE = PromptTemplate(
