@@ -7,6 +7,7 @@ from langsmith import Client
 from supabase import create_client
 from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL
 from ai_backend.services.auth_service import AuthService
+from ai_backend.services.body_profile_service import BodyProfileService
 from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.chat_service import ChatService
 from ai_backend.services.llm_service import LLMService
@@ -25,8 +26,10 @@ except Exception as e:
     supabase_client_singleton = None
 
 body_simulator_service_singleton = BodySimulatorService(db_client=supabase_client_singleton)
+profile_service_singleton = BodyProfileService(db_client=supabase_client_singleton)
 chat_service_singleton = ChatService(db_client=supabase_client_singleton)
-llm_service_singleton = LLMService(body_simulator_service=body_simulator_service_singleton, chat_service=chat_service_singleton)
+llm_service_singleton = LLMService(body_simulator_service=body_simulator_service_singleton, chat_service=chat_service_singleton, profile_service=profile_service_singleton)
+
 
 def get_llm_service() -> LLMService:
     """Dependency to get the singleton LLMService instance."""

@@ -209,6 +209,31 @@ The JSON object should have a key for each organ, and each organ key should map 
 ```
 When processing an event, your response should be the *complete updated JSON state* reflecting all changes, including chained reactions and passive recovery up to `"{current_utc_time}"`.
 
+Your response **MUST be a single JSON object and nothing else** (no Markdown, no extra text).
++
++Output structure depends on the flag `{should_initialize_body_simulator}`:
++
++1.  **If `{should_initialize_body_simulator}` is `true`**  
++    Return a JSON object with **two top-level keys**:
++    ```json
++    {
++      "baseline_state": { ... },      // absolute metrics for each organ
++      "recovery_rates": { ... }       // passive-recovery rate per metric (per hour or minute) percentage
++    }
++    ```
++
++2.  **If `{should_initialize_body_simulator}` is `false`**  
++    Return the **updated body state only** (same structure you have used so far):
++    ```json
++    {
++      "Brain": { ... },
++      "Heart": { ... }
++      // ... all other organs
++    }
++    ```
++
++Do **not** wrap the JSON in triple back-ticks and do **not** add explanations.
++For update calls the JSON must reflect all event-driven changes *and* passive recovery up to `"{current_utc_time}"`.
 
 ---
 INPUT DATA:

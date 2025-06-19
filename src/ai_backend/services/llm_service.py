@@ -24,10 +24,11 @@ from langchain_core.runnables import RunnableConfig
 
 
 class LLMService:
-    def __init__(self, body_simulator_service, chat_service):
+    def __init__(self, body_simulator_service, chat_service, profile_service):
 
         self.body_simulator_service = body_simulator_service
         self.chat_service = chat_service
+        self.profile_service = profile_service
         
         self.fast_llm = ChatOpenAI(model_name="gpt-4o-mini", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
         self.streaming_llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
@@ -147,15 +148,21 @@ class LLMService:
                     if isinstance(initial_body_state_json, str):
                         try:
                             initial_body_state_json = json.loads(initial_body_state_json)
+                          
                         except json.JSONDecodeError:
                             print(f"Error: Failed to parse string output from body simulator LLM as JSON for user {user_id}.")
                             return None
                     else:
                         return None
                 
-                success = await self.body_simulator_service.initialize_user_body_state(
-                    user_id, initial_body_state_json, current_time_utc, local_timestamp_str
+                await self.profile_service.upsert_profile(
+                    user_id, initial_body_state_json["baseline_state"], initial_body_state_json["recovery_rates"]
                 )
+                success = await self.body_simulator_service.initialize_user_body_state(
+                    user_id, initial_body_state_json["baseline_state"], current_time_utc, local_timestamp_str
+                )
+
+             
                 
                 if success:
                     print(f"Successfully initialized and stored body state for user {user_id}")
@@ -186,7 +193,7 @@ class LLMService:
                 
                 sanitized_user_input = ChatUtils.sanitize_user_input(user_input)
                 if await ChatUtils.is_prompt_attack(sanitized_user_input):
-                    return None
+                    return "I apologize, but I'm having trouble processing your request right now."
 
                 raw_health_metrics_from_db = await self.chat_service.get_memorized_data(user_id)
                 if not isinstance(raw_health_metrics_from_db, dict): # Ensure it's a dict, default if not
@@ -259,7 +266,7 @@ class LLMService:
 
                 sanitized_user_input = ChatUtils.sanitize_user_input(user_input)
                 if await ChatUtils.is_prompt_attack(sanitized_user_input):
-                    return None
+                    return
 
                 history_from_db: List[Dict[str, Any]] = await self.chat_service.get_chat_history(user_id, limit=50)
                 initial_messages: List[BaseMessage] = []
