@@ -47,7 +47,7 @@ class BodySimulatorService:
         try:
             response = await asyncio.to_thread(
                 self.db_client.table(self.TABLE_NAME)\
-                .upsert(payload, on_conflict='user_id')\
+                .insert(payload)\
                 .execute
             )
             if response.data:
