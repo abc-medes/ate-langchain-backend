@@ -184,6 +184,10 @@ class LLMService:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 local_timestamp = datetime.datetime.fromisoformat(local_timestamp_str).isoformat() if local_timestamp_str else current_time_utc.isoformat()
                 
+                sanitized_user_input = ChatUtils.sanitize_user_input(user_input)
+                if await ChatUtils.is_prompt_attack(sanitized_user_input):
+                    return None
+
                 raw_health_metrics_from_db = await self.chat_service.get_memorized_data(user_id)
                 if not isinstance(raw_health_metrics_from_db, dict): # Ensure it's a dict, default if not
                     print(f"Warning: get_memorized_data for user {user_id} did not return a dict. Using empty dict. Response: {raw_health_metrics_from_db}")
@@ -205,7 +209,7 @@ class LLMService:
                 #     body_simulator_data = json.dumps(body_simulator_data, default=str)
 
                 data_for_prompt_template = {
-                    "user_event_description": user_input,
+                    "user_event_description": sanitized_user_input,
                     "current_local_time": local_timestamp,
                     "current_utc_time": current_time_utc.isoformat(),
                     "body_simulator_data": body_simulator_data_for_prompt,
@@ -243,7 +247,7 @@ class LLMService:
 
     async def generate_contextual_health_response(
         self,
-        prompt: str,
+        user_input: str,
         user_id: str,
         local_timestamp_str: Optional[str] = None
     ) -> AsyncIterator[str]:
@@ -252,6 +256,10 @@ class LLMService:
             try:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 local_timestamp = datetime.datetime.fromisoformat(local_timestamp_str).isoformat() if local_timestamp_str else current_time_utc.isoformat()
+
+                sanitized_user_input = ChatUtils.sanitize_user_input(user_input)
+                if await ChatUtils.is_prompt_attack(sanitized_user_input):
+                    return None
 
                 history_from_db: List[Dict[str, Any]] = await self.chat_service.get_chat_history(user_id, limit=50)
                 initial_messages: List[BaseMessage] = []
@@ -264,14 +272,14 @@ class LLMService:
                 system_overview_text = HEALTH_ASSISTANT_PROMPT 
                 memorized_data = await self.chat_service.get_memorized_data(user_id)
                 persistent_health_data_str = json.dumps(memorized_data, indent=2) if memorized_data else "{}"
-                retrieved_context_docs = self.chat_service.get_retrieval_context(user_id, prompt)
+                retrieved_context_docs = self.chat_service.get_retrieval_context(user_id, sanitized_user_input)
                 rag_context_text = "\n".join([doc.page_content for doc in retrieved_context_docs])
                 if not rag_context_text:
                     rag_context_text = "No specific information retrieved from knowledge base for this query."
 
                 initial_graph_state: ConversationGraphState = {
                     "messages": initial_messages,
-                    "user_input": prompt,
+                    "user_input": sanitized_user_input,
                     "system_overview": system_overview_text,
                     "retrieved_rag_context": rag_context_text,
                     "persistent_health_data": persistent_health_data_str,
@@ -290,12 +298,12 @@ class LLMService:
                             yield chunk
                             accumulated_final_ai_response += chunk
 
-                asyncio.create_task(self.process_input_for_long_term_memory(user_id, prompt))
-                asyncio.create_task(self.chat_service.store_message(user_id, prompt, is_user=True, local_timestamp_str=local_timestamp_str))
+                asyncio.create_task(self.process_input_for_long_term_memory(user_id, sanitized_user_input))
+                asyncio.create_task(self.chat_service.store_message(user_id, sanitized_user_input, is_user=True, local_timestamp_str=local_timestamp_str))
                 asyncio.create_task(self.chat_service.store_message(user_id, accumulated_final_ai_response, is_user=False, local_timestamp_str=local_timestamp_str))
 
                 if not accumulated_final_ai_response: 
-                 print(f"Warning: No AI response was accumulated for user {user_id} on prompt: {prompt}")
+                 print(f"Warning: No AI response was accumulated for user {user_id} on sanitized_user_input: {sanitized_user_input}")
                  pass
             
             except Exception as e:
@@ -303,36 +311,36 @@ class LLMService:
                 # traceback.print_exc()
                 yield "I apologize, but I'm having trouble processing your request right now."
             
-    async def generate_memory_response(
-        self,
-        prompt: str,
-        user_id: str,
-        lang: str = "en",
-        ai_prompt: Optional[str] = None
-    ) -> str:
-        """Generate a memory response using OpenAI LLM with user-specific chat summary."""
-        with trace(name="generate_memory_response"):
-            try:
-                system_message_for_memory_llm = f"{MEMORY_ASSISTANT_PROMPT}\nLanguage: {lang}"
+    # async def generate_memory_response(
+    #     self,
+    #     prompt: str,
+    #     user_id: str,
+    #     lang: str = "en",
+    #     ai_prompt: Optional[str] = None
+    # ) -> str:
+    #     """Generate a memory response using OpenAI LLM with user-specific chat summary."""
+    #     with trace(name="generate_memory_response"):
+    #         try:
+    #             system_message_for_memory_llm = f"{MEMORY_ASSISTANT_PROMPT}\nLanguage: {lang}"
 
-                # Direct LLM call, does not use the LLMChain's memory by default
-                response = await llm.ainvoke([ # Assuming llm.ainvoke is available
-                    SystemMessage(content=system_message_for_memory_llm),
-                    HumanMessage(content=prompt)
-                ])
+    #             # Direct LLM call, does not use the LLMChain's memory by default
+    #             response = await llm.ainvoke([ # Assuming llm.ainvoke is available
+    #                 SystemMessage(content=system_message_for_memory_llm),
+    #                 HumanMessage(content=prompt)
+    #             ])
                 
-                ai_response_content = response.content if hasattr(response, 'content') else str(response)
+    #             ai_response_content = response.content if hasattr(response, 'content') else str(response)
 
-                # This stores the direct output of the MEMORY_ASSISTANT_PROMPT
-                # to the 'memorized_data' field via ChatService.store_memorized_data
-                # This is different from the long-term memory parsing chain.
-                await self.chat_service.store_memorized_data(user_id, ai_response_content)
+    #             # This stores the direct output of the MEMORY_ASSISTANT_PROMPT
+    #             # to the 'memorized_data' field via ChatService.store_memorized_data
+    #             # This is different from the long-term memory parsing chain.
+    #             await self.chat_service.store_memorized_data(user_id, ai_response_content)
 
-                return ai_response_content
+    #             return ai_response_content
 
-            except Exception as e:
-                print(f"Error generating memory response: {str(e)}")
-                return "I apologize, but I'm having trouble processing your request right now. Please try again later."
+    #         except Exception as e:
+    #             print(f"Error generating memory response: {str(e)}")
+    #             return "I apologize, but I'm having trouble processing your request right now. Please try again later."
             
             
     # def generate_rag_food_response(food_input: str):

@@ -57,7 +57,7 @@ async def generate_health_chat(
                 
         streaming_feedback_generator = llm_service_instance.generate_contextual_health_response(
             user_id=user_id,
-            prompt=request.prompt,
+            user_input=request.prompt,
             local_timestamp_str=request.local_timestamp
         )
 
