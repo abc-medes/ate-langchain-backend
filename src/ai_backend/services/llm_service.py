@@ -9,6 +9,8 @@ from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_T
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.prompts.main_chat_template import MAIN_CHAT_PROMPT_TEMPLATE
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
+from ai_backend.redis.snapshot import get_snapshot
+from ai_backend.redis.event_queue import add_event
 from ai_backend.utils.chat_utils import ChatUtils
 from ai_backend.config import OPENAI_API_KEY
 from typing import  AsyncIterator, Optional, List, Dict, Any
@@ -238,6 +240,18 @@ class LLMService:
                              return None
                     else:
                         return None
+                    
+                current_body_state = get_snapshot(user_id)
+                if not current_body_state:
+                    db_result = await self.body_simulator_service.get_user_body_state(user_id)
+                    if db_result and isinstance(db_result, dict):
+                        current_body_state = db_result.get('state') if 'state' in db_result else db_result
+                    else:
+                        current_body_state = None 
+                
+                events = self.body_simulator_service.extract_events_from_delta(current_body_state, new_body_state_json)
+                for event in events:
+                    add_event(user_id, event)
 
                 await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
                 print(f"Stored new body simulator state for user {user_id} at {current_time_utc.isoformat()}")

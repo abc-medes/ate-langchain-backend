@@ -1,4 +1,5 @@
 import asyncio
+import time
 import json
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
@@ -162,3 +163,36 @@ class BodySimulatorService:
         except Exception as e:
             print(f"Exception in initialize_user_body_state for user {user_id}: {str(e)}")
             return False
+    
+    def extract_events_from_delta(
+        current_state: dict,
+        new_state: dict,
+        user_intent_label: str = "user_intent",
+        default_duration: int = 90,
+        default_easing: str = "logRise_expDecay"
+    ):
+        """
+        For every changed field, yield an event dict.
+        """
+        now_time = int(time.time())
+        events = []
+
+        for organ, metrics in new_state.items():
+            if organ not in current_state:
+                continue
+            for metric, new_value in metrics.items():
+                old_value = current_state[organ].get(metric)
+                if old_value is None or old_value == new_value:
+                    continue  # skip unchanged or missing
+                event = {
+                    "type": user_intent_label,
+                    "label": f"{organ}_{metric}_change",
+                    "startTime": now_time,
+                    "duration": default_duration,
+                    "target": organ,
+                    "metric": metric,
+                    "from": old_value,
+                    "to": new_value,
+                }
+                events.append(event)
+        return events
