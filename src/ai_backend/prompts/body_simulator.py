@@ -135,7 +135,7 @@ You will receive data through several input variables:
 - `"{current_utc_time}"`: (string, ISO format) The current Coordinated Universal Time. Use this as the reference for the new state and for calculating time elapsed from any previous state.
 - `"{body_simulator_data}"`: (JSON object or null) This contains the previous state of the body simulator.
     - If this is a JSON object, it will have keys:
-        - `"state"`: (JSON object) The previous full body state (e.g., `{{"Brain": {{...}}, "Heart": {{...}}, ...}}`).
+        - `"state"`: (JSON object) The previous full body state.
         - `"last_updated_at"`: (string, ISO format, UTC) The UTC timestamp for when the `"state"` was last recorded.
     - If this variable is `null` or if its `"state"` field is empty/null, it's an **INITIALIZATION request** for the body state.
 - `"{health_metrics}"`: (JSON object) This contains the user's demographic profile and long-term memorized health facts. It will typically have a structure like:
@@ -199,14 +199,6 @@ Your task is to calculate the new body state based on all these inputs and outpu
 Your entire response must be ONLY the JSON object. Do not include any other text, explanations, or markdown formatting (like ```json) around the JSON output.
 The JSON object should have a key for each organ, and each organ key should map to an object containing its metrics as key-value pairs.
 
-**Example JSON Output Structure (same as before):**
-```json
-{{
-  "Brain": {{...}},
-  "Heart": {{...}},
-  // ... and so on for all organs
-}}
-```
 When processing an event, your response should be the *complete updated JSON state* reflecting all changes, including chained reactions and passive recovery up to `"{current_utc_time}"`.
 
 Your response **MUST be a single JSON object and nothing else** (no Markdown, no extra text).
@@ -216,20 +208,20 @@ Your response **MUST be a single JSON object and nothing else** (no Markdown, no
 +1.  **If `{should_initialize_body_simulator}` is `true`**  
 +    Return a JSON object with **two top-level keys**:
 +    ```json
-+    {
-+      "baseline_state": { ... },      // absolute metrics for each organ
-+      "recovery_rates": { ... }       // passive-recovery rate per metric (per hour or minute) percentage
-+    }
++    {{
++      "baseline_state": {{ ... }},      // absolute metrics for each organ
++      "recovery_rates": {{ ... }}       // passive-recovery rate per metric (per hour or minute) percentage
++    }}
 +    ```
 +
 +2.  **If `{should_initialize_body_simulator}` is `false`**  
 +    Return the **updated body state only** (same structure you have used so far):
 +    ```json
-+    {
-+      "Brain": { ... },
-+      "Heart": { ... }
++    {{
++      "Brain": {{ ... }},
++      "Heart": {{ ... }}
 +      // ... all other organs
-+    }
++    }}
 +    ```
 +
 +Do **not** wrap the JSON in triple back-ticks and do **not** add explanations.

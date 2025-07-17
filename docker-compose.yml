@@ -8,8 +8,24 @@ services:
       - PYTHONPATH=/app:/app/src
       - PYTHONUNBUFFERED=1
       - PYTHONFAULTHANDLER=1
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
     volumes:
       - .:/app
     env_file:
       - .env
+    depends_on:
+      - redis
     restart: always
+
+  redis:
+    image: redis:7-alpine
+    container_name: ai-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: always
+
+volumes:
+  redis-data:

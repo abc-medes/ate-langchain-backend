@@ -1,18 +1,18 @@
 # src/ai_backend/routers/chat.py
 
 import asyncio
-from http.client import HTTPException
 
 from langsmith import Client
+import redis
 from supabase import create_client
-from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL
+from ai_backend.config import REDIS_HOST, REDIS_PORT, SUPABASE_PRIVATE_KEY, SUPABASE_URL
 from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_profile_service import BodyProfileService
 from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.chat_service import ChatService
 from ai_backend.services.llm_service import LLMService
 from fastapi.responses import StreamingResponse
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 
@@ -22,8 +22,23 @@ try:
     supabase_client_singleton: Client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 except Exception as e:
     print(f"FATAL: Could not initialize Supabase client. {e}")
-    # In a real production app, you might want the app to fail to start if the DB is down.
     supabase_client_singleton = None
+
+try:
+    redis_client_singleton = redis.Redis(
+        host=REDIS_HOST,
+        port=int(REDIS_PORT),
+        decode_responses=True,      # str in / str out
+        health_check_interval=30    # optional
+    )
+    redis_client_singleton.ping()
+except Exception as e:
+    print(f"FATAL: Could not connect to Redis. {e}")
+    redis_client_singleton = None
+
+def get_redis_client() -> redis.Redis:
+    """Dependency to get the shared Redis client."""
+    return redis_client_singleton
 
 body_simulator_service_singleton = BodySimulatorService(db_client=supabase_client_singleton)
 profile_service_singleton = BodyProfileService(db_client=supabase_client_singleton)
@@ -48,7 +63,7 @@ class ChatRequest(BaseModel):
     ai_prompt: Optional[str] = None
     local_timestamp: Optional[str] = None
 
-@router.post("/generate/health")
+@router.post("/generate/chat-reply")
 async def generate_health_chat(
     request: ChatRequest,
     user_id: str = Depends(AuthService.verify_token),
