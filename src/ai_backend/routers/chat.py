@@ -17,7 +17,6 @@ from fastapi.responses import StreamingResponse
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
-from fastapi import WebSocket, WebSocketDisconnect
 
 router = APIRouter()
 
@@ -173,49 +172,7 @@ async def get_body_state(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     
-@router.websocket("/ws/body-state")
-async def body_state_stream(
-    websocket: WebSocket,
-    token: str,                                    # pass ?token=... in the ws URL
-    redis_cli: redis.Redis = Depends(get_redis_client),
-    body_sim_service: BodySimulatorService = Depends(get_body_simulator_service),
-):
-    """Pushes the user’s body state every 10 s over a WebSocket."""
-    # 1️⃣  Auth
-    try:
-        user_id = AuthService.verify_token(token)      # raises if invalid
-        await AuthService.verify_user_access(user_id)
-    except Exception as e:
-        await websocket.close(code=4001)
-        return
 
-    # 2️⃣  Accept the socket
-    await websocket.accept()
-    try:
-        while True:
-            # progress active events & update Redis snapshot
-            update_user_state(
-                redis_cli,
-                user_id,
-                body_simulator_service=body_sim_service,   # optional DB persist
-                persist_to_db=False,
-            )
-
-            # fetch snapshot (fall back to DB if empty once)
-            snapshot = get_snapshot(redis_cli, user_id)
-            if snapshot is None:
-                db_row = await body_sim_service.get_user_body_state(user_id)
-                snapshot = db_row.get("state") if isinstance(db_row, dict) else {}
-                set_snapshot(redis_cli, user_id, snapshot)
-
-            await websocket.send_json(snapshot)
-            await asyncio.sleep(10)        # 🔄 every 10 s
-    except WebSocketDisconnect:
-        # client closed – nothing to do
-        pass
-    except Exception as e:
-        # optional: log, close socket
-        await websocket.close(code=1011)
 
 
 @router.post("/generate/rag/food-data")
