@@ -13,10 +13,10 @@ embeddings = OpenAIEmbeddings()
 
 class ChatUtils:
 
-    def __init__(self):
-        self.OPENAI_MODERATION_URL = "https://api.openai.com/v1/moderations"
-        self.OPENAI_KEY = os.getenv("OPENAI_API_KEY")
+    OPENAI_MODERATION_URL = "https://api.openai.com/v1/moderations"
+    OPENAI_KEY = os.getenv("OPENAI_API_KEY")
 
+    @staticmethod
     def sanitize_user_input(text: str) -> str:
         """ role 태그·백틱·코드블럭 등 LLM 구조 교란 패턴 제거 """
         # 1) 코드블럭 제거
@@ -26,12 +26,13 @@ class ChatUtils:
         # 3) 기타 위험 토큰 치환
         return text.strip()
 
+    @staticmethod
     async def is_prompt_attack(text: str) -> bool:
         """OpenAI Moderation 엔드포인트로 prompt-attack 여부 판단"""
         async with httpx.AsyncClient() as client:
             resp = await client.post(
-                self.OPENAI_MODERATION_URL,
-                headers={"Authorization": f"Bearer {self.OPENAI_KEY}"},
+                ChatUtils.OPENAI_MODERATION_URL,
+                headers={"Authorization": f"Bearer {ChatUtils.OPENAI_KEY}"},
                 json={"input": text},
                 timeout=10,
             )

@@ -13,13 +13,11 @@ def add_event(redis_cli: Redis, user_id: str, event: Dict[str, Any]) -> None:
 def clamp(x: float, min_val: float = 0.0, max_val: float = 1.0) -> float:
     return max(min(x, max_val), min_val)
 
+# TODO later adopt decay with recovery_rate from database.
 def interpolate_value(start: float, end: float, progress: float) -> float:
-    """Log-rise then exponential decay easing, progress ∈ [0,1]."""
-    return (
-        start + (end - start) * math.log1p(progress * 10) / math.log1p(5)
-        if progress < 0.5
-        else end - (end - start) * math.exp(-5 * (progress - 0.5))
-    )
+    """Symmetric rise-and-fall curve (parabolic / sine hump)."""
+    import math
+    return start + (end - start) * math.sin(progress * math.pi)
 
 # ----------------------------------------------------------------------
 def get_active_events(redis_cli: Redis, user_id: str, window_seconds: int = 12 * 3600) -> List[Dict[str, Any]]:
@@ -59,7 +57,6 @@ def update_user_state(
         progress = clamp((now_ts - event["startTime"]) / duration)
         value = interpolate_value(event["from"], event["to"], progress)
 
-        # patch_snapshot reads → modifies → writes once per metric
         patch_snapshot(redis_cli, user_id, event["target"], event["metric"], value)
 
         if progress >= 1.0:
@@ -72,3 +69,14 @@ def update_user_state(
         if snapshot is not None:
             # Fire-and-forget async write so we don’t block the caller
             asyncio.create_task(_persist_snapshot(body_simulator_service, user_id, snapshot))
+
+# dev --
+def delete_user_keys(redis_cli, user_id: str):
+    cursor = 0
+    pattern = f"user:{user_id}:*"
+    while True:
+        cursor, keys = redis_cli.scan(cursor=cursor, match=pattern, count=1000)
+        if keys:
+            redis_cli.delete(*keys)
+        if cursor == 0:
+            break

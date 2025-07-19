@@ -22,9 +22,17 @@ router = APIRouter()
 
 try:
     supabase_client_singleton: Client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
+    redis_client_singleton = redis.Redis(
+        host=REDIS_HOST,
+        port=int(REDIS_PORT),
+        decode_responses=True,      # str in / str out
+        health_check_interval=30    # optional
+    )
+    redis_client_singleton.ping()
 except Exception as e:
     print(f"FATAL: Could not initialize Supabase client. {e}")
     supabase_client_singleton = None
+    redis_client_singleton = None
 
 try:
     redis_client_singleton = redis.Redis(
@@ -42,7 +50,7 @@ def get_redis_client() -> redis.Redis:
     """Dependency to get the shared Redis client."""
     return redis_client_singleton
 
-body_simulator_service_singleton = BodySimulatorService(db_client=supabase_client_singleton)
+body_simulator_service_singleton = BodySimulatorService(db_client=supabase_client_singleton, redis_cli=redis_client_singleton)
 profile_service_singleton = BodyProfileService(db_client=supabase_client_singleton)
 chat_service_singleton = ChatService(db_client=supabase_client_singleton)
 llm_service_singleton = LLMService(body_simulator_service=body_simulator_service_singleton, chat_service=chat_service_singleton, profile_service=profile_service_singleton)
@@ -69,6 +77,7 @@ class ChatRequest(BaseModel):
 async def generate_health_chat(
     request: ChatRequest,
     user_id: str = Depends(AuthService.verify_token),
+    redis_cli: redis.Redis = Depends(get_redis_client),
     llm_service_instance: LLMService = Depends(get_llm_service)
 ):
     """Generate contextual health response using OpenAI LLM."""
@@ -85,6 +94,7 @@ async def generate_health_chat(
             llm_service_instance.generate_body_simulator_update(
                 user_id=user_id,
                 user_input=request.prompt,
+                redis_cli=redis_cli,
                 local_timestamp_str=request.local_timestamp
             )
         )
@@ -159,11 +169,13 @@ async def get_body_state(
 
         # 2️⃣ Fetch snapshot from Redis
         snapshot = get_snapshot(redis_cli, user_id)
+        print("snapshot from reids", snapshot)
 
         # 3️⃣ Fallback: load from DB, then warm Redis
         if snapshot is None:
-            db_row = await body_sim_service.get_user_body_state(user_id)
-            snapshot = db_row.get("state") if isinstance(db_row, dict) else None
+            db_row = await body_sim_service.get_user_body_state(user_id, redis_cli)
+            snapshot = db_row
+            print("snapshot from db", snapshot)
             if snapshot:
                 set_snapshot(redis_cli, user_id, snapshot)
 

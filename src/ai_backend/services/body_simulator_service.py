@@ -2,8 +2,13 @@ import asyncio
 import time
 import json
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
+from fastapi import Depends
+import redis
 from supabase import Client
+
+from ai_backend.redis.snapshot import get_snapshot, set_snapshot
+from ai_backend.utils.health_score import calculate_overall_health_score
 
 class BodySimulatorService:
     """
@@ -13,10 +18,11 @@ class BodySimulatorService:
 
     TABLE_NAME = "user_body_state_snapshots"
 
-    def __init__(self, db_client: Client):
+    def __init__(self, db_client: Client, redis_cli: redis.Redis):
         if db_client is None:
             raise ConnectionError("A valid Supabase client was not provided to BodySimulatorService.")
         self.db_client = db_client
+        self.redis_cli = redis_cli
 
     async def store_user_body_state(
         self, user_id: str, body_state: Dict[str, Any], current_time_utc: Optional[datetime] = None, local_timestamp_str: Optional[str] = None
@@ -38,10 +44,12 @@ class BodySimulatorService:
         # Generate the timestamp at the moment of execution for accuracy.
         current_time_utc = datetime.now(timezone.utc)
         local_timestamp = datetime.fromisoformat(local_timestamp_str).isoformat() if local_timestamp_str else current_time_utc.isoformat()
+        health_score = calculate_overall_health_score(body_state)
 
         payload = {
             'user_id': user_id,
             'body_state': body_state,
+            'health_score': health_score,
             'last_updated_at': local_timestamp,
             'last_updated_at_utc': current_time_utc.isoformat()
         }
@@ -52,8 +60,11 @@ class BodySimulatorService:
                 .execute
             )
             if response.data:
-                print(f"Successfully stored/updated body state for user {user_id}.")
+                print(f"Successfully stored/updated body state for user {user_id}. {response.data}")
+                if get_snapshot(self.redis_cli, user_id) is not None:
+                    set_snapshot(self.redis_cli, user_id, body_state)
                 return True
+                
             else:
                 error_detail = response.error if response.error else "No data returned from Supabase."
                 print(f"Warning/Error storing body state for user {user_id}: {error_detail}")
@@ -76,31 +87,20 @@ class BodySimulatorService:
             print("Error: user_id is required.")
             return None
         try:
+            if self.redis_cli.get(f"user:{user_id}:body_state"):
+                return get_snapshot(self.redis_cli, user_id)
+
             response = await asyncio.to_thread(
                 self.db_client.table(self.TABLE_NAME)\
-                .select('body_state, last_updated_at')\
+                .select('*')\
                 .eq('user_id', user_id)\
                 .maybe_single()\
                 .execute
             )
 
-            if response.data:
-                # Ensure last_updated_at is parsed correctly and is timezone-aware
-                last_updated_at_str = response.data['last_updated_at']
-                last_updated_at_dt = datetime.fromisoformat(last_updated_at_str.replace('Z', '+00:00'))
-                if last_updated_at_dt.tzinfo is None:
-                    last_updated_at_dt = last_updated_at_dt.replace(tzinfo=timezone.utc)
+            print(response.data)
                 
-                return {
-                    'state': response.data['body_state'],
-                    'last_updated_at': last_updated_at_dt
-                }
-            # It's normal for a user to not have a state yet, so only print warning if there was an actual error
-            if response.error:
-                 print(f"Error retrieving body state for user {user_id}: {response.error}")
-            else:
-                 print(f"No body state found for user {user_id} in {self.TABLE_NAME}.")
-            return None
+            return response.data
         except Exception as e:
             print(f"Exception in get_user_body_state for user {user_id}: {str(e)}")
             return None
@@ -164,27 +164,28 @@ class BodySimulatorService:
             print(f"Exception in initialize_user_body_state for user {user_id}: {str(e)}")
             return False
     
+    @staticmethod
     def extract_events_from_delta(
-        current_state: dict,
-        new_state: dict,
+        current_state: Optional[Dict[str, Any]],
+        new_state: Dict[str, Any],
         user_intent_label: str = "user_intent",
         default_duration: int = 90,
-        default_easing: str = "logRise_expDecay"
-    ):
+        default_easing: str = "logRise_expDecay",
+    ) -> List[Dict[str, Any]]:
         """
-        For every changed field, yield an event dict.
+        Build an event for every metric that actually changed *or was missing*
+        in the previous snapshot – this lets fresh organs/metrics animate too.
         """
-        now_time = int(time.time())
-        events = []
+        current_state = current_state or {}      # None → {}
+        now_time: int = int(time.time())
+        events: List[Dict[str, Any]] = []
 
         for organ, metrics in new_state.items():
-            if organ not in current_state:
-                continue
             for metric, new_value in metrics.items():
-                old_value = current_state[organ].get(metric)
-                if old_value is None or old_value == new_value:
-                    continue  # skip unchanged or missing
-                event = {
+                old_value = current_state.get(organ, {}).get(metric)
+                if old_value == new_value:
+                    continue        # no change
+                events.append({
                     "type": user_intent_label,
                     "label": f"{organ}_{metric}_change",
                     "startTime": now_time,
@@ -193,6 +194,6 @@ class BodySimulatorService:
                     "metric": metric,
                     "from": old_value,
                     "to": new_value,
-                }
-                events.append(event)
+                    "easing": default_easing,
+                })
         return events

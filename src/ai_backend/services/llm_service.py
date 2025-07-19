@@ -2,6 +2,8 @@ import datetime
 import json
 import asyncio
 import functools
+
+import redis
 from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
@@ -63,10 +65,6 @@ class LLMService:
         Analyzes user input to identify and store long-term health facts using LLMChain.
         """
         with trace(name="process_input_for_long_term_memory_chain"):
-            print(f"DEBUG: In process_input_for_long_term_memory for user_id: {user_id}")
-            print(f"DEBUG: Value of user_input to be passed: '{user_input}'")
-            print(f"DEBUG: Type of user_input: {type(user_input)}")
-
             current_timestamp = datetime.datetime.now(datetime.timezone.utc)
             local_timestamp = datetime.datetime.fromisoformat(local_timestamp_str) if local_timestamp_str else current_timestamp
             parsed_llm_output = {} # Initialize to ensure it has a value
@@ -101,7 +99,10 @@ class LLMService:
                     # Ensure local_timestamp is in isoformat for JSON serialization
                     insights_to_store = {"insights": parsed_llm_output["insights"], "local_timestamp": local_timestamp.isoformat()}
                     await self.chat_service.store_memorized_data(user_id, json.dumps(insights_to_store))
+
                     print(f"Stored long-term memory for user {user_id}: {insights_to_store}")
+
+                    await self.initialize_body_simulator_for_user(user_id, local_timestamp_str)
                 else:
                     print(f"No long-term memory identified or extracted for user {user_id} from input: '{user_input}'. Parsed output: {parsed_llm_output}")
 
@@ -163,8 +164,6 @@ class LLMService:
                 success = await self.body_simulator_service.initialize_user_body_state(
                     user_id, initial_body_state_json["baseline_state"], current_time_utc, local_timestamp_str
                 )
-
-             
                 
                 if success:
                     print(f"Successfully initialized and stored body state for user {user_id}")
@@ -182,6 +181,7 @@ class LLMService:
         self,
         user_id: str,
         user_input: str,
+        redis_cli: redis.Redis,
         local_timestamp_str: Optional[str] = None
     ) -> Optional[Dict[str, Any]]:
         """
@@ -241,20 +241,23 @@ class LLMService:
                     else:
                         return None
                     
-                current_body_state = get_snapshot(user_id)
-                if not current_body_state:
-                    db_result = await self.body_simulator_service.get_user_body_state(user_id)
-                    if db_result and isinstance(db_result, dict):
-                        current_body_state = db_result.get('state') if 'state' in db_result else db_result
-                    else:
-                        current_body_state = None 
+                current_snapshot = get_snapshot(redis_cli, user_id)
+                if current_snapshot and "body_state" in current_snapshot:
+                    current_body_state = current_snapshot["body_state"]
+                else:
+                    current_body_state = None
+
+                if current_body_state is None:
+                    db_row = await self.body_simulator_service.get_user_body_state(user_id)
+                    if db_row and "body_state" in db_row:
+                        current_body_state = db_row["body_state"]
                 
                 events = self.body_simulator_service.extract_events_from_delta(current_body_state, new_body_state_json)
                 for event in events:
-                    add_event(user_id, event)
+                    add_event(redis_cli, user_id, event)
 
-                await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
-                print(f"Stored new body simulator state for user {user_id} at {current_time_utc.isoformat()}")
+                # await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
+                # print(f"Stored new body simulator state for user {user_id} at {current_time_utc.isoformat()}")
 
                 return new_body_state_json
 

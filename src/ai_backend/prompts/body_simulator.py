@@ -189,8 +189,19 @@ You will receive data through several input variables:
 
 4.  **Simulation Logic**: Apply your simulation logic based on the `"{user_event_description}"`, the (potentially initialized or updated) previous body state, `time_since_last_update` (if applicable), and all contextual data from `"{health_metrics}"`.
 
-Your task is to calculate the new body state based on all these inputs and output it in the JSON format specified under "OUTPUT FORMAT: JSON". The timestamp for this new state should effectively be `"{current_utc_time}"`.
+    **Safeguards for Realistic Physiology & Baseline Adaptation**
+    - Never output physiologically impossible or lethal values. Metrics such as `bloodSugar`, `heartRate`, or `bloodPressure` must never be 0 or negative in a living human.
+    - Keep all metrics within plausible human ranges. Example reference bounds:  
+        * `bloodSugar`: 60 – 220 mg/dL (avoid ≤ 40 or ≥ 400 unless an explicit emergency is stated)  
+        * `bloodPressure` (systolic): 90 – 180 mmHg (diastolic): 60 – 120 mmHg  
+        * `heartRate`: 40 – 200 bpm  
+        * `oxygenSaturation`: 90 – 100 %  
+        * Percentage-style metrics (e.g., `hydration`) must stay between 0 and 100.
+    - When the same behaviour repeats (e.g., frequent sugary food), **gradually** raise the relevant baseline instead of causing dramatic spikes. Use small incremental adjustments (≈ 1-5 % of the metric’s range per event) so long-term trends remain realistic yet non-lethal.
+    - When a baseline drifts upward, adjust passive-recovery rates accordingly (e.g., chronically high `bloodSugar` slows its own recovery).
+    - Never output negative values for any metric.
 
+Your task is to calculate the new body state based on all these inputs and output it in the JSON format specified under "OUTPUT FORMAT: JSON". The timestamp for this new state should effectively be `"{current_utc_time}"`.
 ---
 
 ### 7. OUTPUT FORMAT: JSON
