@@ -18,6 +18,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 
+from ai_backend.utils.chat_utils import ChatUtils
+
 router = APIRouter()
 
 try:
@@ -84,21 +86,30 @@ async def generate_health_chat(
     try:
         await AuthService.verify_user_access(user_id)
 
+        sanitized_user_input = ChatUtils.sanitize_user_input(request.prompt)
+
         # TODO 분류하기
         classification = await llm_service_instance.classify_user_input(request.prompt)
+
+        # if classification.get("needs_follow_up"):
+        #     return {
+        #         "classification": classification.get("type", "AMBIGUOUS_INPUT"),
+        #         "follow_up_question": classification.get("follow_up_question", "")
+        #     }
                 
         streaming_feedback_generator = llm_service_instance.generate_contextual_health_response(
             user_id=user_id,
-            user_input=request.prompt,
-            local_timestamp_str=request.local_timestamp
+            user_input=sanitized_user_input,
+            local_timestamp_str=request.local_timestamp,
         )
 
         asyncio.create_task(
             llm_service_instance.generate_body_simulator_update(
                 user_id=user_id,
-                user_input=request.prompt,
+                user_input=sanitized_user_input,
                 redis_cli=redis_cli,
-                local_timestamp_str=request.local_timestamp
+                local_timestamp_str=request.local_timestamp,
+                type=classification.get("type")
             )
         )
         

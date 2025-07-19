@@ -12,6 +12,7 @@ from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_T
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.prompts.main_chat_template import MAIN_CHAT_PROMPT_TEMPLATE
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
+from ai_backend.prompts.systom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
 from ai_backend.redis.snapshot import get_snapshot
 from ai_backend.redis.event_queue import add_event
 from ai_backend.utils.chat_utils import ChatUtils
@@ -65,6 +66,21 @@ class LLMService:
             CHAT_DIVIDER_PROMPT_TEMPLATE
             | self.classifier_llm
             | self.classifier_output_parser
+        )
+        # ------------------------------------------------------------------
+
+        # ── 🆕  빠르고 저렴한 분석용 LLM + 체인 ----------------------------------
+        self.cheap_llm = ChatOpenAI(
+            model_name="gpt-3.5-turbo-0125",
+            temperature=0.2,
+            api_key=OPENAI_API_KEY,
+            streaming=False,
+        )
+        self.symptom_analysis_parser = JsonOutputParser()
+        self.symptom_analysis_chain = (
+            SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
+            | self.cheap_llm
+            | self.symptom_analysis_parser
         )
         # ------------------------------------------------------------------
         
@@ -195,7 +211,8 @@ class LLMService:
         user_id: str,
         user_input: str,
         redis_cli: redis.Redis,
-        local_timestamp_str: Optional[str] = None
+        local_timestamp_str: Optional[str] = None,
+        type: Optional[str] = None
     ) -> Optional[Dict[str, Any]]:
         """
         Generates an updated body simulator state based on user input, time elapsed,
@@ -206,8 +223,7 @@ class LLMService:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 local_timestamp = datetime.datetime.fromisoformat(local_timestamp_str).isoformat() if local_timestamp_str else current_time_utc.isoformat()
                 
-                sanitized_user_input = ChatUtils.sanitize_user_input(user_input)
-                if await ChatUtils.is_prompt_attack(sanitized_user_input):
+                if await ChatUtils.is_prompt_attack(user_input):
                     return "I apologize, but I'm having trouble processing your request right now."
 
                 raw_health_metrics_from_db = await self.chat_service.get_memorized_data(user_id)
@@ -231,7 +247,7 @@ class LLMService:
                 #     body_simulator_data = json.dumps(body_simulator_data, default=str)
 
                 data_for_prompt_template = {
-                    "user_event_description": sanitized_user_input,
+                    "user_event_description": use,
                     "current_local_time": local_timestamp,
                     "current_utc_time": current_time_utc.isoformat(),
                     "body_simulator_data": body_simulator_data_for_prompt,
@@ -254,23 +270,20 @@ class LLMService:
                     else:
                         return None
                     
-                current_snapshot = get_snapshot(redis_cli, user_id)
-                if current_snapshot and "body_state" in current_snapshot:
-                    current_body_state = current_snapshot["body_state"]
-                else:
-                    current_body_state = None
-
-                if current_body_state is None:
-                    db_row = await self.body_simulator_service.get_user_body_state(user_id)
-                    if db_row and "body_state" in db_row:
-                        current_body_state = db_row["body_state"]
                 
-                events = self.body_simulator_service.extract_events_from_delta(current_body_state, new_body_state_json)
-                for event in events:
-                    add_event(redis_cli, user_id, event)
-
-                # await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
-                # print(f"Stored new body simulator state for user {user_id} at {current_time_utc.isoformat()}")
+                if type == "HABIT_UPDATE":
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
+                elif type == "LIVE_EVENT":
+                    await self._create_redis_event(user_id, new_body_state_json, redis_cli)
+                elif type == "EMOTIONAL_STATE":
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
+                elif type == "SYMPTOM_REPORT":
+                    await self.analyse_symptom(new_body_state_json, user_input)
+                    await self._create_redis_event(user_id, new_body_state_json, redis_cli)
+                elif type == "ENVIRONMENTAL_CONTEXT":
+                    await self._create_redis_event(user_id, new_body_state_json, redis_cli)
+                elif type == "AMBIGUOUS_INPUT":
+                    pass
 
                 return new_body_state_json
 
@@ -280,6 +293,39 @@ class LLMService:
                 # traceback.print_exc()
                 return None
 
+    async def analyse_symptom(
+        self, body_state: Dict[str, Any], user_input: str
+    ) -> Dict[str, Any]:
+        """Run the Symptom-analysis LLM and return parsed JSON."""
+        try:
+            return await self.symptom_analysis_chain.ainvoke(
+                {
+                    "body_state_json": json.dumps(body_state, indent=2),
+                    "user_input": user_input,
+                }
+            )
+        except Exception as e:
+            print(f"Symptom analysis error: {e}")
+            return {"needs_follow_up": False, "analysis": [], "recommendations": []}
+
+    async def _create_redis_event(self, user_id: str, new_body_state_json: Dict[str, Any], redis_cli: redis.Redis) -> None:
+        """
+        Creates a Redis event for the user.
+        """
+        current_snapshot = get_snapshot(redis_cli, user_id)
+        if current_snapshot and "body_state" in current_snapshot:
+            current_body_state = current_snapshot["body_state"]
+        else:
+            current_body_state = None
+
+        if current_body_state is None:
+            db_row = await self.body_simulator_service.get_user_body_state(user_id)
+            if db_row and "body_state" in db_row:
+                current_body_state = db_row["body_state"]
+        
+        events = self.body_simulator_service.extract_events_from_delta(current_body_state, new_body_state_json)
+        for event in events:
+            add_event(redis_cli, user_id, event)
 
 
     async def generate_contextual_health_response(
@@ -294,8 +340,7 @@ class LLMService:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 local_timestamp = datetime.datetime.fromisoformat(local_timestamp_str).isoformat() if local_timestamp_str else current_time_utc.isoformat()
 
-                sanitized_user_input = ChatUtils.sanitize_user_input(user_input)
-                if await ChatUtils.is_prompt_attack(sanitized_user_input):
+                if await ChatUtils.is_prompt_attack(user_input):
                     return
 
                 history_from_db: List[Dict[str, Any]] = await self.chat_service.get_chat_history(user_id, limit=50)
@@ -309,14 +354,14 @@ class LLMService:
                 system_overview_text = HEALTH_ASSISTANT_PROMPT 
                 memorized_data = await self.chat_service.get_memorized_data(user_id)
                 persistent_health_data_str = json.dumps(memorized_data, indent=2) if memorized_data else "{}"
-                retrieved_context_docs = self.chat_service.get_retrieval_context(user_id, sanitized_user_input)
+                retrieved_context_docs = self.chat_service.get_retrieval_context(user_id, user_input)
                 rag_context_text = "\n".join([doc.page_content for doc in retrieved_context_docs])
                 if not rag_context_text:
                     rag_context_text = "No specific information retrieved from knowledge base for this query."
 
                 initial_graph_state: ConversationGraphState = {
                     "messages": initial_messages,
-                    "user_input": sanitized_user_input,
+                    "user_input": user_input,
                     "system_overview": system_overview_text,
                     "retrieved_rag_context": rag_context_text,
                     "persistent_health_data": persistent_health_data_str,
@@ -335,12 +380,11 @@ class LLMService:
                             yield chunk
                             accumulated_final_ai_response += chunk
 
-                asyncio.create_task(self.process_input_for_long_term_memory(user_id, sanitized_user_input))
-                asyncio.create_task(self.chat_service.store_message(user_id, sanitized_user_input, is_user=True, local_timestamp_str=local_timestamp_str))
+                asyncio.create_task(self.chat_service.store_message(user_id, user_input, is_user=True, local_timestamp_str=local_timestamp_str))
                 asyncio.create_task(self.chat_service.store_message(user_id, accumulated_final_ai_response, is_user=False, local_timestamp_str=local_timestamp_str))
 
                 if not accumulated_final_ai_response: 
-                 print(f"Warning: No AI response was accumulated for user {user_id} on sanitized_user_input: {sanitized_user_input}")
+                 print(f"Warning: No AI response was accumulated for user {user_id} on use: {user_input}")
                  pass
             
             except Exception as e:
