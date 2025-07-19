@@ -1,7 +1,7 @@
 import asyncio
 import time
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional, List
 from fastapi import Depends
 import redis
@@ -17,6 +17,18 @@ class BodySimulatorService:
     """
 
     TABLE_NAME = "user_body_state_snapshots"
+
+    _ORGAN_REACTION_DURATION_SEC: dict[str, int] = {
+        "Brain":       int(timedelta(minutes=5).total_seconds()),      # 5  min
+        "Nervous":     int(timedelta(minutes=5).total_seconds()),      # 5  min
+        "Heart":       int(timedelta(minutes=10).total_seconds()),     # 10 min
+        "Lungs":       int(timedelta(minutes=10).total_seconds()),     # 10 min
+        "Kidneys":     int(timedelta(minutes=30).total_seconds()),     # 30 min
+        "Liver":       int(timedelta(hours=1).total_seconds()),        # 1  h
+        "Stomach":     int(timedelta(hours=1, minutes=30).total_seconds()),  # 1.5 h
+        "Intestines":  int(timedelta(hours=2).total_seconds()),        # 2  h
+        "Endocrine":   int(timedelta(hours=6).total_seconds()),        # 6  h
+    }
 
     def __init__(self, db_client: Client, redis_cli: redis.Redis):
         if db_client is None:
@@ -163,9 +175,12 @@ class BodySimulatorService:
         except Exception as e:
             print(f"Exception in initialize_user_body_state for user {user_id}: {str(e)}")
             return False
+        
+    
     
     @staticmethod
     def extract_events_from_delta(
+        self,
         current_state: Optional[Dict[str, Any]],
         new_state: Dict[str, Any],
         user_intent_label: str = "user_intent",
@@ -181,6 +196,7 @@ class BodySimulatorService:
         events: List[Dict[str, Any]] = []
 
         for organ, metrics in new_state.items():
+            organ_duration = self._ORGAN_REACTION_DURATION_SEC.get(organ, default_duration)
             for metric, new_value in metrics.items():
                 old_value = current_state.get(organ, {}).get(metric)
                 if old_value == new_value:
@@ -189,7 +205,7 @@ class BodySimulatorService:
                     "type": user_intent_label,
                     "label": f"{organ}_{metric}_change",
                     "startTime": now_time,
-                    "duration": default_duration,
+                    "duration": organ_duration,
                     "target": organ,
                     "metric": metric,
                     "from": old_value,

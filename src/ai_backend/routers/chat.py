@@ -83,6 +83,9 @@ async def generate_health_chat(
     """Generate contextual health response using OpenAI LLM."""
     try:
         await AuthService.verify_user_access(user_id)
+
+        # TODO 분류하기
+        classification = await llm_service_instance.classify_user_input(request.prompt)
                 
         streaming_feedback_generator = llm_service_instance.generate_contextual_health_response(
             user_id=user_id,

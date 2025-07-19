@@ -5,6 +5,7 @@ import functools
 
 import redis
 from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
+from ai_backend.prompts.chat_divider import CHAT_DIVIDER_PROMPT_TEMPLATE
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
@@ -54,6 +55,18 @@ class LLMService:
         workflow.add_edge("call_llm", END)
         self.conversational_graph = workflow.compile()
 
+        # ── 🆕  빠르고 저렴한 분류용 LLM + 체인 ----------------------------
+        self.classifier_llm = ChatOpenAI(
+            model_name="gpt-3.5-turbo-0125", temperature=0.0,
+            api_key=OPENAI_API_KEY, streaming=False
+        )
+        self.classifier_output_parser = JsonOutputParser()
+        self.chat_divider_chain = (
+            CHAT_DIVIDER_PROMPT_TEMPLATE
+            | self.classifier_llm
+            | self.classifier_output_parser
+        )
+        # ------------------------------------------------------------------
         
 
         self.body_simulator_parser = JsonOutputParser()
@@ -334,6 +347,20 @@ class LLMService:
                 print(f"Error in stream_main_response_with_interactive_logic for user {user_id}: {str(e)}")
                 # traceback.print_exc()
                 yield "I apologize, but I'm having trouble processing your request right now."
+
+    async def classify_user_input(self, user_input: str) -> Dict[str, Any]:
+        """
+        Return dict like:
+        { "type": "HABIT_UPDATE", "needs_follow_up": False, "follow_up_question": "" }
+        """
+        try:
+            result = await self.chat_divider_chain.ainvoke({"user_input": user_input})
+            if isinstance(result, dict):
+                return result
+            return json.loads(result)  # fallback
+        except Exception as e:
+            print(f"Classifier error: {e}")
+            return {"type": "AMBIGUOUS_INPUT", "needs_follow_up": False}
             
     # async def generate_memory_response(
     #     self,
