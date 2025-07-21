@@ -1,7 +1,7 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, Query
 import asyncio, redis
 
-from ai_backend.redis.snapshot import get_snapshot, set_snapshot
+from ai_backend.redis.snapshot import get_snapshot
 from ai_backend.redis.event_queue import delete_user_keys, update_user_state
 from ai_backend.config import REDIS_HOST, REDIS_PORT
 from ai_backend.services.auth_service import AuthService
@@ -13,7 +13,8 @@ router = APIRouter()
 @router.websocket("/ws/body-state")
 async def body_state_stream(
     websocket: WebSocket,
-    token: str = Query(...),  # JWT passed as ?token=
+    token: str = Query(...), 
+    local_timestamp: str = Query(...),
     redis_cli: redis.Redis = Depends(get_redis_client),
     body_simulator_service: BodySimulatorService = Depends(get_body_simulator_service),
 ):
@@ -26,21 +27,30 @@ async def body_state_stream(
         return
 
     await websocket.accept()
+
+    db_fallback_snapshot = None       
     try:
         while True:
-            update_user_state(
-                redis_cli,
-                user_id,
-                body_simulator_service=body_simulator_service,
-                persist_to_db=False,
-            )
-            snapshot = get_snapshot(redis_cli, user_id)
-            print("snapshot from redis", snapshot)
-            if not snapshot:
-                snapshot = await body_simulator_service.get_user_body_state(user_id)
-                set_snapshot(redis_cli, user_id, snapshot)
+            redis_snapshot = get_snapshot(redis_cli, user_id)
+            print("redis_snapshot", redis_snapshot)
 
-            await websocket.send_json(snapshot or {})
+            if redis_snapshot is not None:
+                snapshot = redis_snapshot
+                update_user_state(
+                    redis_cli,
+                    user_id,
+                    local_timestamp_str=local_timestamp,
+                    body_simulator_service=body_simulator_service,
+                    persist_to_db=False,
+                )
+                db_fallback_snapshot = redis_snapshot  
+            else:
+                if db_fallback_snapshot is None:
+                    db_fallback_snapshot = await body_simulator_service.get_user_body_state(user_id)
+                    print("db_fallback_snapshot", db_fallback_snapshot)
+                snapshot = db_fallback_snapshot
+
+            await websocket.send_json(snapshot)
             await asyncio.sleep(10)
     except WebSocketDisconnect:
         pass

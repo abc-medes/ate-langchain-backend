@@ -6,7 +6,6 @@ from ai_backend.utils.health_score import calculate_overall_health_score
 
 def set_snapshot(redis_cli: Redis, user_id: str, body_state: Dict[str, Any]) -> None:
     """Store the latest body_state and its computed health_score in Redis."""
-    print("setting snapshot", body_state)
     redis_cli.set(f"user:{user_id}:body_state", json.dumps(body_state))
 
 def get_snapshot(redis_cli: Redis, user_id: str) -> Optional[Dict[str, Any]]:

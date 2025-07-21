@@ -13,7 +13,7 @@ from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.prompts.main_chat_template import MAIN_CHAT_PROMPT_TEMPLATE
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.systom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
-from ai_backend.redis.snapshot import get_snapshot
+from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.redis.event_queue import add_event
 from ai_backend.utils.chat_utils import ChatUtils
 from ai_backend.config import OPENAI_API_KEY
@@ -36,9 +36,9 @@ class LLMService:
         self.chat_service = chat_service
         self.profile_service = profile_service
         
-        self.fast_llm = ChatOpenAI(model_name="gpt-4o-mini", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
-        self.streaming_llm = ChatOpenAI(model_name="gpt-3.5-turbo-0125", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
-        self.non_streaming_llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
+        self.fast_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.streaming_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.non_streaming_llm = ChatOpenAI(model_name="gpt-4.1", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
 
         self.memory_chain_output_parser = JsonOutputParser()
         self.memory_chain = LONG_TERM_MEMORY_PARSER_TEMPLATE | self.non_streaming_llm | self.memory_chain_output_parser
@@ -58,7 +58,7 @@ class LLMService:
 
         # ── 🆕  빠르고 저렴한 분류용 LLM + 체인 ----------------------------
         self.classifier_llm = ChatOpenAI(
-            model_name="gpt-3.5-turbo-0125", temperature=0.0,
+            model_name="gpt-4.1-nano", temperature=0.0,
             api_key=OPENAI_API_KEY, streaming=False
         )
         self.classifier_output_parser = JsonOutputParser()
@@ -71,7 +71,7 @@ class LLMService:
 
         # ── 🆕  빠르고 저렴한 분석용 LLM + 체인 ----------------------------------
         self.cheap_llm = ChatOpenAI(
-            model_name="gpt-3.5-turbo-0125",
+            model_name="gpt-4.1-nano",
             temperature=0.2,
             api_key=OPENAI_API_KEY,
             streaming=False,
@@ -84,10 +84,14 @@ class LLMService:
         )
         # ------------------------------------------------------------------
         
-
+        # -- 🆕  Body Simulator LLM + 체인 ----------------------------------
         self.body_simulator_parser = JsonOutputParser()
-        self.body_simulator_runnable = BODY_SIMULATOR_PROMPT_TEMPLATE | self.non_streaming_llm | self.body_simulator_parser
-
+        self.body_simulator_runnable = (
+            BODY_SIMULATOR_PROMPT_TEMPLATE 
+            | self.non_streaming_llm 
+            | self.body_simulator_parser
+        )
+        # ------------------------------------------------------------------
 
     async def process_input_for_long_term_memory(self, user_id: str, user_input: str, local_timestamp_str: Optional[str] = None) -> None:
         """
@@ -238,16 +242,8 @@ class LLMService:
                     body_simulator_data = {}
                 body_simulator_data_for_prompt = json.dumps(body_simulator_data, default=str)
 
-                print(f"DEBUG: Body Simulator data for prompt (user {user_id}): {body_simulator_data_for_prompt}")
-
-
-
-                # body_simulator_data = "null"
-                # if body_simulator_data:
-                #     body_simulator_data = json.dumps(body_simulator_data, default=str)
-
                 data_for_prompt_template = {
-                    "user_event_description": use,
+                    "user_event_description": user_input,
                     "current_local_time": local_timestamp,
                     "current_utc_time": current_time_utc.isoformat(),
                     "body_simulator_data": body_simulator_data_for_prompt,
@@ -257,8 +253,6 @@ class LLMService:
                 
                 new_body_state_json = await self.body_simulator_runnable.ainvoke(data_for_prompt_template)
                 
-                print(f"DEBUG: Raw LLM Output for Body Simulator (user {user_id}): {new_body_state_json}")
-
                 if not isinstance(new_body_state_json, dict):
                     print(f"Error: Body simulator LLM did not return a valid JSON object for user {user_id}. Output: {new_body_state_json}")
                     if isinstance(new_body_state_json, str):
@@ -272,15 +266,20 @@ class LLMService:
                     
                 
                 if type == "HABIT_UPDATE":
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
+                    print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, local_timestamp_str)
                 elif type == "LIVE_EVENT":
+                    print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli)
                 elif type == "EMOTIONAL_STATE":
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, current_time_utc, local_timestamp_str)
+                    print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, local_timestamp_str)
                 elif type == "SYMPTOM_REPORT":
+                    print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
                     await self.analyse_symptom(new_body_state_json, user_input)
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli)
                 elif type == "ENVIRONMENTAL_CONTEXT":
+                    print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli)
                 elif type == "AMBIGUOUS_INPUT":
                     pass
@@ -320,8 +319,11 @@ class LLMService:
 
         if current_body_state is None:
             db_row = await self.body_simulator_service.get_user_body_state(user_id)
+            set_snapshot(redis_cli, user_id, db_row)
             if db_row and "body_state" in db_row:
                 current_body_state = db_row["body_state"]
+
+        print(f"DEBUG: New body state: {new_body_state_json}")
         
         events = self.body_simulator_service.extract_events_from_delta(current_body_state, new_body_state_json)
         for event in events:

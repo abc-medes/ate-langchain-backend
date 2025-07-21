@@ -10,16 +10,19 @@ CHAT_DIVIDER_PROMPT_STR = """
     - ENVIRONMENTAL_CONTEXT
     - AMBIGUOUS_INPUT
 
+    - HABIT_UPDATE: The user is describing a repeated behavior, routine, or pattern (e.g., "I usually eat hamburgers", "I run every morning"). or like allergic, smoke habit.
+    - LIVE_EVENT: The user is describing a one-time or recent event that occurred in the past or is happening now (e.g., "I ate a hamburger", "I just went to the gym").
+
     If necessary, return FOLLOW_UP_QUESTION along with classification.
 
     User Input: "{user_input}"
 
     Respond in JSON:
-    {
-    "type": "...",
-    "needs_follow_up": true/false,
-    "follow_up_question": "..." (if needed)
-    }
+    {{
+        "type": "...",
+        "needs_follow_up": true/false,
+        "follow_up_question": "..." (if needed)
+    }}
 """
 
 CHAT_DIVIDER_PROMPT_TEMPLATE = PromptTemplate(

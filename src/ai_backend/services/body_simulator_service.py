@@ -37,7 +37,7 @@ class BodySimulatorService:
         self.redis_cli = redis_cli
 
     async def store_user_body_state(
-        self, user_id: str, body_state: Dict[str, Any], current_time_utc: Optional[datetime] = None, local_timestamp_str: Optional[str] = None
+        self, user_id: str, body_state: Dict[str, Any], local_timestamp_str: Optional[str] = None
     ) -> bool:
         """
         Upserts the full body state for a user, using the current time as the timestamp.
@@ -73,8 +73,6 @@ class BodySimulatorService:
             )
             if response.data:
                 print(f"Successfully stored/updated body state for user {user_id}. {response.data}")
-                if get_snapshot(self.redis_cli, user_id) is not None:
-                    set_snapshot(self.redis_cli, user_id, body_state)
                 return True
                 
             else:
@@ -106,11 +104,11 @@ class BodySimulatorService:
                 self.db_client.table(self.TABLE_NAME)\
                 .select('*')\
                 .eq('user_id', user_id)\
+                .order('created_at', desc=True)\
+                .limit(1)\
                 .maybe_single()\
                 .execute
             )
-
-            print(response.data)
                 
             return response.data
         except Exception as e:
@@ -171,18 +169,16 @@ class BodySimulatorService:
         try:
             print(f"Initializing body state for user {user_id}. Using store_user_body_state for DB operation.")
             # We call `store_user_body_state` which now handles its own timestamp.
-            return await self.store_user_body_state(user_id, initial_body_state, current_time_utc, local_timestamp_str)
+            return await self.store_user_body_state(user_id, initial_body_state, local_timestamp_str)
         except Exception as e:
             print(f"Exception in initialize_user_body_state for user {user_id}: {str(e)}")
             return False
         
     
-    
-    @staticmethod
     def extract_events_from_delta(
         self,
         current_state: Optional[Dict[str, Any]],
-        new_state: Dict[str, Any],
+        new_body_state: Dict[str, Any],
         user_intent_label: str = "user_intent",
         default_duration: int = 90,
         default_easing: str = "logRise_expDecay",
@@ -195,7 +191,7 @@ class BodySimulatorService:
         now_time: int = int(time.time())
         events: List[Dict[str, Any]] = []
 
-        for organ, metrics in new_state.items():
+        for organ, metrics in new_body_state.items():
             organ_duration = self._ORGAN_REACTION_DURATION_SEC.get(organ, default_duration)
             for metric, new_value in metrics.items():
                 old_value = current_state.get(organ, {}).get(metric)
