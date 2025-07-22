@@ -12,6 +12,10 @@ class ConversationGraphState(TypedDict):
     retrieved_rag_context: str
     persistent_health_data: str
     current_ai_response: str
+    local_timestamp: str
+    event_time_offset: int
+    classification_type: str
+    classification_guide: str
 
 def prepare_and_add_user_message_node(state: ConversationGraphState) -> ConversationGraphState:
     """
@@ -34,7 +38,11 @@ async def call_llm_node(state: ConversationGraphState, config: RunnableConfig, m
         "system_overview": state["system_overview"],
         "retrieved_rag_context": state["retrieved_rag_context"],
         "persistent_health_data": state["persistent_health_data"],
-        "user_input": state["user_input"] 
+        "user_input": state["user_input"],
+        "local_timestamp": state["local_timestamp"],
+        "event_time_offset": state["event_time_offset"],
+        "classification_type": state["classification_type"],
+        "classification_guide": state["classification_guide"],
     }
     
     ai_response_content = ""

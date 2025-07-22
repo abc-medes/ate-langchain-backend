@@ -3,30 +3,16 @@ import json
 from datetime import datetime, timezone
 
 from langsmith import Client
-from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_STR
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
-from ai_backend.utils.chat_utils import ChatUtils
 from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from langchain_community.vectorstores import SupabaseVectorStore
-from supabase import create_client
-from rapidfuzz import process
 from typing import List, Dict, Any, Optional
-
-from langgraph.graph import StateGraph, END
-from typing import TypedDict, Annotated, Sequence
-import operator
-from langchain_core.runnables import RunnableConfig
-
-# supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
+from ai_backend.models.chat_model import ChatMessageDTO
 
 embeddings = OpenAIEmbeddings()
-
-
-
-llm = ChatOpenAI(model_name="gpt-4o", temperature=0.5)
 
 class ChatService:
     def __init__(self, db_client: Client):
@@ -170,29 +156,23 @@ class ChatService:
                 print(f"Error retrieving chat history: {str(e)}")
                 return []
 
-    async def store_message(self, user_id: str, message: str, is_user: bool = True, local_timestamp_str: Optional[str] = None) -> Dict[str, Any]:
-        """Store a message in the chat history and vectorize user messages."""
+    async def store_message(self, message_dto: ChatMessageDTO) -> Optional[Dict[str, Any]]:
+        """
+        Stores a message DTO in the database.
+        The DTO should be fully populated before being passed to this method.
+        """
         try:
-            local_timestamp = datetime.fromisoformat(local_timestamp_str).isoformat() if local_timestamp_str else ChatService.now
+            payload = message_dto.dict(exclude={'id'}, exclude_none=True)
+            payload['created_at'] = datetime.now(timezone.utc).isoformat()
 
-            message_data = {
-                'user_id': user_id,
-                'message': message,
-                'is_user': is_user,
-                'created_at': ChatService.now,
-                'client_local_timestamp_iso': local_timestamp
-            }
+            response = self.supabase_client.table("chat_history").insert(payload).execute()
 
-            response = self.supabase_client.table('chat_history')\
-                .insert(message_data)\
-                .execute()
-            stored_message = response.data[0]
-
-            return stored_message
-
+            if response.data:
+                return response.data[0]
+            return None
         except Exception as e:
-            print(f"Error storing message: {str(e)}")
-            return {}
+            print(f"Error storing message for user {message_dto.user_id}: {str(e)}")
+            return None
 
     @staticmethod
     async def format_chat_history(self, history: List[Dict[str, Any]]) -> str:

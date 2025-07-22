@@ -81,43 +81,28 @@ async def generate_health_chat(
     """Generate contextual health response using OpenAI LLM."""
     try:
         await AuthService.verify_user_access(user_id)
-
-        msg = request.message
-        print("msg", msg)
-        sanitized_user_input = ChatUtils.sanitize_user_input(msg)
-        local_ts = request.local_timestamp_str
-
         # 1️⃣  분류
-        classification = await llm_service_instance.classify_user_input(msg)
+        classification = await llm_service_instance.classify_user_input(request.message)
 
-        print("classification", classification)
 
         # 2️⃣  스트리밍 응답
-        # stream = llm_service_instance.generate_contextual_health_response(
-        #     user_id=user_id,
-        #     user_input=sanitized_user_input,
-        #     local_timestamp_str=local_ts,
-        # )
-        mock_stream = [
-            "Hello, how are you?",
-            "I'm doing great, thank you!",
-            "What's your name?",
-            "My name is John.",
-            "Nice to meet you, John.",
-        ]
+        stream = llm_service_instance.generate_contextual_health_response(
+            user_id=user_id,
+            request=request,
+            classification=classification,
+        )
 
         # 3️⃣  바디-시뮬레이터 업데이트 (백그라운드)
-        # asyncio.create_task(
-        #     llm_service_instance.generate_body_simulator_update(
-        #         user_id=user_id,
-        #         user_input=sanitized_user_input,
-        #         redis_cli=redis_cli,
-        #         local_timestamp_str=local_ts,
-        #         type=classification.get("type"),
-        #     )
-        # )
+        asyncio.create_task(
+            llm_service_instance.generate_body_simulator_update(
+                user_id=user_id,
+                request=request,
+                redis_cli=redis_cli,
+                classification=classification,
+            )
+        )
 
-        return StreamingResponse(mock_stream, media_type="text/plain")
+        return StreamingResponse(stream, media_type="text/plain")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     

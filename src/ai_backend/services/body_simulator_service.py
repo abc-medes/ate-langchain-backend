@@ -179,6 +179,7 @@ class BodySimulatorService:
         self,
         current_state: Optional[Dict[str, Any]],
         new_body_state: Dict[str, Any],
+        offset_hours: int = 0,
         user_intent_label: str = "user_intent",
         default_duration: int = 90,
         default_easing: str = "logRise_expDecay",
@@ -189,6 +190,7 @@ class BodySimulatorService:
         """
         current_state = current_state or {}      # None → {}
         now_time: int = int(time.time())
+        event_start_time = now_time - (offset_hours * 3600) 
         events: List[Dict[str, Any]] = []
 
         for organ, metrics in new_body_state.items():
@@ -200,7 +202,7 @@ class BodySimulatorService:
                 events.append({
                     "type": user_intent_label,
                     "label": f"{organ}_{metric}_change",
-                    "startTime": now_time,
+                    "startTime": event_start_time,
                     "duration": organ_duration,
                     "target": organ,
                     "metric": metric,
