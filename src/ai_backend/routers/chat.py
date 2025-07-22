@@ -6,6 +6,7 @@ from langsmith import Client
 import redis
 from supabase import create_client
 from ai_backend.config import REDIS_HOST, REDIS_PORT, SUPABASE_PRIVATE_KEY, SUPABASE_URL
+from ai_backend.models.chat_model import ChatMessageDTO
 from ai_backend.redis.event_queue import update_user_state
 from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.services.auth_service import AuthService
@@ -70,50 +71,53 @@ def get_body_simulator_service() -> BodySimulatorService:
     """Dependency to get the singleton BodySimulatorService instance."""
     return body_simulator_service_singleton
 
-class ChatRequest(BaseModel):
-    prompt: str
-    ai_prompt: Optional[str] = None
-    local_timestamp: Optional[str] = None
-
 @router.post("/generate/chat-reply")
 async def generate_health_chat(
-    request: ChatRequest,
+    request: ChatMessageDTO,
     user_id: str = Depends(AuthService.verify_token),
     redis_cli: redis.Redis = Depends(get_redis_client),
-    llm_service_instance: LLMService = Depends(get_llm_service)
+    llm_service_instance: LLMService = Depends(get_llm_service),
 ):
     """Generate contextual health response using OpenAI LLM."""
     try:
         await AuthService.verify_user_access(user_id)
 
-        sanitized_user_input = ChatUtils.sanitize_user_input(request.prompt)
+        msg = request.message
+        print("msg", msg)
+        sanitized_user_input = ChatUtils.sanitize_user_input(msg)
+        local_ts = request.local_timestamp_str
 
-        # TODO 분류하기
-        classification = await llm_service_instance.classify_user_input(request.prompt)
+        # 1️⃣  분류
+        classification = await llm_service_instance.classify_user_input(msg)
 
-        # if classification.get("needs_follow_up"):
-        #     return {
-        #         "classification": classification.get("type", "AMBIGUOUS_INPUT"),
-        #         "follow_up_question": classification.get("follow_up_question", "")
-        #     }
-                
-        streaming_feedback_generator = llm_service_instance.generate_contextual_health_response(
-            user_id=user_id,
-            user_input=sanitized_user_input,
-            local_timestamp_str=request.local_timestamp,
-        )
+        print("classification", classification)
 
-        asyncio.create_task(
-            llm_service_instance.generate_body_simulator_update(
-                user_id=user_id,
-                user_input=sanitized_user_input,
-                redis_cli=redis_cli,
-                local_timestamp_str=request.local_timestamp,
-                type=classification.get("type")
-            )
-        )
-        
-        return StreamingResponse(streaming_feedback_generator, media_type="text/plain")
+        # 2️⃣  스트리밍 응답
+        # stream = llm_service_instance.generate_contextual_health_response(
+        #     user_id=user_id,
+        #     user_input=sanitized_user_input,
+        #     local_timestamp_str=local_ts,
+        # )
+        mock_stream = [
+            "Hello, how are you?",
+            "I'm doing great, thank you!",
+            "What's your name?",
+            "My name is John.",
+            "Nice to meet you, John.",
+        ]
+
+        # 3️⃣  바디-시뮬레이터 업데이트 (백그라운드)
+        # asyncio.create_task(
+        #     llm_service_instance.generate_body_simulator_update(
+        #         user_id=user_id,
+        #         user_input=sanitized_user_input,
+        #         redis_cli=redis_cli,
+        #         local_timestamp_str=local_ts,
+        #         type=classification.get("type"),
+        #     )
+        # )
+
+        return StreamingResponse(mock_stream, media_type="text/plain")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     
@@ -146,19 +150,19 @@ async def initialize_body_simulator(
     
 @router.post("/generate/memory")
 async def generate_memory_chat(
-    request: ChatRequest,
+    request: ChatMessageDTO,
     user_id: str = Depends(AuthService.verify_token)
 ):
     """Generate memory response using OpenAI LLM."""
     try:
         await AuthService.verify_user_access(user_id)
         
-        response = await LLMService.generate_memory_response(
-            prompt=request.prompt,
-            user_id=user_id,
-            ai_prompt=request.ai_prompt
-        )
-        return {"response": response}
+        # response = await LLMService.generate_memory_response(
+        #     prompt=request.message,
+        #     user_id=user_id,
+        #     ai_prompt=request.ai_prompt
+        # )
+        return {"response": "response"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -202,8 +206,8 @@ async def get_body_state(
 
 
 @router.post("/generate/rag/food-data")
-async def generate_rag_chat(request: ChatRequest):
+async def generate_rag_chat(request: ChatMessageDTO):
     """Retrieves food data from Supabase or generates and stores new data if missing."""
-    response = LLMService.generate_rag_food_response(request.prompt)
+    response = LLMService.generate_rag_food_response(request.message)
     return {"response": response}
 
