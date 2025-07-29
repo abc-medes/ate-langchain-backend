@@ -6,7 +6,7 @@ from langsmith import Client
 import redis
 from supabase import create_client
 from ai_backend.config import REDIS_HOST, REDIS_PORT, SUPABASE_PRIVATE_KEY, SUPABASE_URL
-from ai_backend.models.chat_model import ChatMessageDTO
+from ai_backend.models.chat_model import ChatMessage
 from ai_backend.redis.event_queue import update_user_state
 from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.services.auth_service import AuthService
@@ -73,7 +73,7 @@ def get_body_simulator_service() -> BodySimulatorService:
 
 @router.post("/generate/chat-reply")
 async def generate_health_chat(
-    request: ChatMessageDTO,
+    request: ChatMessage,
     user_id: str = Depends(AuthService.verify_token),
     redis_cli: redis.Redis = Depends(get_redis_client),
     llm_service_instance: LLMService = Depends(get_llm_service),
@@ -135,7 +135,7 @@ async def initialize_body_simulator(
     
 @router.post("/generate/memory")
 async def generate_memory_chat(
-    request: ChatMessageDTO,
+    request: ChatMessage,
     user_id: str = Depends(AuthService.verify_token)
 ):
     """Generate memory response using OpenAI LLM."""
@@ -151,47 +151,9 @@ async def generate_memory_chat(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/get/body-state")
-async def get_body_state(
-    user_id: str = Depends(AuthService.verify_token),
-    redis_cli: redis.Redis = Depends(get_redis_client),
-    body_sim_service: BodySimulatorService = Depends(get_body_simulator_service),
-):
-    """Return the up-to-date body state for the authenticated user."""
-    try:
-        # Authorisation
-        await AuthService.verify_user_access(user_id)
-
-        # 1️⃣ Progress all active events for this user (does NOT hit DB)
-        update_user_state(
-            redis_cli,
-            user_id,
-            body_simulator_service=body_sim_service,
-            persist_to_db=False,
-        )
-
-        # 2️⃣ Fetch snapshot from Redis
-        snapshot = get_snapshot(redis_cli, user_id)
-        print("snapshot from reids", snapshot)
-
-        # 3️⃣ Fallback: load from DB, then warm Redis
-        if snapshot is None:
-            db_row = await body_sim_service.get_user_body_state(user_id, redis_cli)
-            snapshot = db_row
-            print("snapshot from db", snapshot)
-            if snapshot:
-                set_snapshot(redis_cli, user_id, snapshot)
-
-        return {"body_state": snapshot or {}}
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-    
-
-
 
 @router.post("/generate/rag/food-data")
-async def generate_rag_chat(request: ChatMessageDTO):
+async def generate_rag_chat(request: ChatMessage):
     """Retrieves food data from Supabase or generates and stores new data if missing."""
     response = LLMService.generate_rag_food_response(request.message)
     return {"response": response}

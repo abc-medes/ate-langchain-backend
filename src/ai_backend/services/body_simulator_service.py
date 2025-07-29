@@ -37,7 +37,7 @@ class BodySimulatorService:
         self.redis_cli = redis_cli
 
     async def store_user_body_state(
-        self, user_id: str, body_state: Dict[str, Any], local_timestamp_str: Optional[str] = None
+        self, user_id: str, body_state: Dict[str, Any], session_id: Optional[str] = None, local_timestamp_str: Optional[str] = None
     ) -> bool:
         """
         Upserts the full body state for a user, using the current time as the timestamp.
@@ -61,6 +61,7 @@ class BodySimulatorService:
         payload = {
             'user_id': user_id,
             'body_state': body_state,
+            'session_id': session_id,
             'health_score': health_score,
             'last_updated_at': local_timestamp,
             'last_updated_at_utc': current_time_utc.isoformat()
@@ -168,8 +169,7 @@ class BodySimulatorService:
 
         try:
             print(f"Initializing body state for user {user_id}. Using store_user_body_state for DB operation.")
-            # We call `store_user_body_state` which now handles its own timestamp.
-            return await self.store_user_body_state(user_id, initial_body_state, local_timestamp_str)
+            return await self.store_user_body_state(user_id, initial_body_state, 'initial-000', local_timestamp_str)
         except Exception as e:
             print(f"Exception in initialize_user_body_state for user {user_id}: {str(e)}")
             return False

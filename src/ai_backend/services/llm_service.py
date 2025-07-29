@@ -267,13 +267,13 @@ class LLMService:
                 type = classification.get("type")
                 if type == "HABIT_UPDATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.local_timestamp_str)
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.local_timestamp_str, request.session_id)
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.local_timestamp_str)
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.local_timestamp_str, request.session_id)
                 elif type == "SYMPTOM_REPORT":
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
                     await self.analyse_symptom(new_body_state_json, request.message)
@@ -339,6 +339,7 @@ class LLMService:
         """Generate a contextual health response using the main LLMChain with ConversationSummaryBufferMemory."""
         with trace(name="generate_contextual_health_response_v2"):
             try:
+                current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 input_type = classification.get("type", "AMBIGUOUS_INPUT")
                 guide = CLASSIFICATION_GUIDES.get(input_type, "")
                 if await ChatUtils.is_prompt_attack(request.message):
@@ -390,6 +391,7 @@ class LLMService:
                     session_id=request.session_id,
                     message=request.message,
                     is_user=True,
+                    created_at=current_time_utc.isoformat(),
                     client_local_timestamp_iso=request.local_timestamp_str,
                     chat_offset=request.chat_offset,
                 )
@@ -400,6 +402,7 @@ class LLMService:
                     session_id=request.session_id,
                     message=accumulated_final_ai_response,
                     is_user=False,
+                    created_at=current_time_utc.isoformat(),
                     client_local_timestamp_iso=request.local_timestamp_str,
                     chat_offset=None,
                 )

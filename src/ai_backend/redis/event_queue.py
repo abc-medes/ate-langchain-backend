@@ -29,17 +29,18 @@ def remove_event(redis_cli: Redis, user_id: str, event: Dict[str, Any]) -> None:
     redis_cli.zrem(f"user:{user_id}:event_queue", json.dumps(event))
 
 # ----------------------------------------------------------------------
-async def _persist_snapshot(body_service, user_id: str, snapshot: Dict[str, Any], local_timestamp: str):
+async def _persist_snapshot(body_service, user_id: str, snapshot: Dict[str, Any], session_id: str,local_timestamp: str):
     """Async helper to write snapshot to DB via BodySimulatorService."""
     if snapshot:
         body_state = snapshot.get("body_state", snapshot)
-        await body_service.store_user_body_state(user_id, body_state, local_timestamp)
+        await body_service.store_user_body_state(user_id, body_state, session_id, local_timestamp)
 
 # ─────────────────────────────────────────────────────────────
 def update_user_state(
     redis_cli: Redis,
     user_id: str,
     *,
+    session_id: str,
     local_timestamp_str: str,
     body_simulator_service=None,
     persist_to_db: bool = False,
@@ -58,7 +59,7 @@ def update_user_state(
         if persist_to_db and body_simulator_service is not None:
             snapshot = get_snapshot(redis_cli, user_id)
             if snapshot:
-                asyncio.create_task(_persist_snapshot(body_simulator_service, user_id, snapshot, local_timestamp))
+                asyncio.create_task(_persist_snapshot(body_simulator_service, user_id, snapshot, session_id, local_timestamp))
         redis_cli.delete(f"user:{user_id}:body_state")
         return
 

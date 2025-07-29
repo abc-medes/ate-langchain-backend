@@ -14,6 +14,7 @@ router = APIRouter()
 async def body_state_stream(
     websocket: WebSocket,
     token: str = Query(...), 
+    session_id: str = Query(...),
     local_timestamp: str = Query(...),
     redis_cli: redis.Redis = Depends(get_redis_client),
     body_simulator_service: BodySimulatorService = Depends(get_body_simulator_service),
@@ -39,6 +40,7 @@ async def body_state_stream(
                 update_user_state(
                     redis_cli,
                     user_id,
+                    session_id=session_id,
                     local_timestamp_str=local_timestamp,
                     body_simulator_service=body_simulator_service,
                     persist_to_db=False,
