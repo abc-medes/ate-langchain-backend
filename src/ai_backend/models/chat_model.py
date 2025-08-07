@@ -6,7 +6,7 @@ class ChatMessage(BaseModel):
     message: str
     is_user: bool
     chat_offset: Optional[int] = None
-    local_timestamp_str: str
+    client_local_timestamp_iso: str
 
 class ChatMessageDTO(BaseModel):
     id: Optional[int] = None 

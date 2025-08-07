@@ -225,7 +225,7 @@ class LLMService:
         with trace(name="generate_body_simulator_update"):
             try:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
-                local_timestamp = datetime.datetime.fromisoformat(request.local_timestamp_str).isoformat() if request.local_timestamp_str else current_time_utc.isoformat()
+                local_timestamp = datetime.datetime.fromisoformat(request.client_local_timestamp_iso).isoformat() if request.client_local_timestamp_iso else current_time_utc.isoformat()
                 
                 if await ChatUtils.is_prompt_attack(request.message):
                     return "I apologize, but I'm having trouble processing your request right now."
@@ -267,13 +267,13 @@ class LLMService:
                 type = classification.get("type")
                 if type == "HABIT_UPDATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.local_timestamp_str, request.session_id)
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.client_local_timestamp_iso, request.session_id)
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.local_timestamp_str, request.session_id)
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.client_local_timestamp_iso, request.session_id)
                 elif type == "SYMPTOM_REPORT":
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
                     await self.analyse_symptom(new_body_state_json, request.message)
@@ -367,7 +367,7 @@ class LLMService:
                     "system_overview": system_overview_text,
                     "retrieved_rag_context": rag_context_text,
                     "persistent_health_data": persistent_health_data_str,
-                    "local_timestamp": request.local_timestamp_str,
+                    "local_timestamp": request.client_local_timestamp_iso,
                     "event_time_offset": request.chat_offset,
                     "classification_type": input_type,
                     "classification_guide": guide,
@@ -392,7 +392,7 @@ class LLMService:
                     message=request.message,
                     is_user=True,
                     created_at=current_time_utc.isoformat(),
-                    client_local_timestamp_iso=request.local_timestamp_str,
+                    client_local_timestamp_iso=request.client_local_timestamp_iso,
                     chat_offset=request.chat_offset,
                 )
                 asyncio.create_task(self.chat_service.store_message(user_message_dto))
@@ -403,7 +403,7 @@ class LLMService:
                     message=accumulated_final_ai_response,
                     is_user=False,
                     created_at=current_time_utc.isoformat(),
-                    client_local_timestamp_iso=request.local_timestamp_str,
+                    client_local_timestamp_iso=request.client_local_timestamp_iso,
                     chat_offset=None,
                 )
                 asyncio.create_task(self.chat_service.store_message(ai_message_dto))
