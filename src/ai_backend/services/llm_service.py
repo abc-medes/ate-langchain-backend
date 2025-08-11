@@ -267,13 +267,13 @@ class LLMService:
                 type = classification.get("type")
                 if type == "HABIT_UPDATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.client_local_timestamp_iso, request.session_id)
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.client_local_timestamp_iso, request.session_id)
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
                 elif type == "SYMPTOM_REPORT":
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
                     await self.analyse_symptom(new_body_state_json, request.message)

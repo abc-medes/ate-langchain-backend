@@ -31,6 +31,13 @@ Response Guidelines Based on Input Type:
 - For SYMPTOM_REPORT: Analyze possible causes, suggest monitoring points, and provide relevant health advice.
 - For ENVIRONMENTAL_CONTEXT: Explain how environmental factors affect the body and suggest adaptations.
 
+**RESPONSE FORMATTING REQUIREMENTS:**
+- Use relevant emojis to make responses more engaging and visually appealing
+- Break your responses into clear paragraphs with proper spacing
+- Use bullet points or numbered lists when appropriate
+- Add line breaks between different thoughts or sections
+- Choose emojis that match the content (e.g., 💪 for fitness, 🍎 for nutrition, 😴 for sleep, 🎯 for goals)
+
 Conversation History (Recent messages and summary of older ones):
 {chat_history}
 
