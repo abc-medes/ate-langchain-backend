@@ -9,6 +9,7 @@ from ai_backend.models.chat_model import ChatMessage, ChatMessageDTO
 from ai_backend.prompts.chat_divider import CHAT_DIVIDER_PROMPT_TEMPLATE
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
+from ai_backend.prompts.insights_generator import INSIGHT_GENERATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.prompts.main_chat_template import CLASSIFICATION_GUIDES, MAIN_CHAT_PROMPT_TEMPLATE
@@ -22,11 +23,10 @@ from typing import  AsyncIterator, Optional, List, Dict, Any
 from langsmith import trace
 from langchain_openai import ChatOpenAI
 from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
-from langchain_core.runnables import RunnablePassthrough, RunnableLambda
-from langchain.memory import ConversationSummaryBufferMemory
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+from langchain_core.messages import HumanMessage, AIMessage
 from langgraph.graph import StateGraph, START, END
 from langchain_core.runnables import RunnableConfig
+from ai_backend.services.insights_service import InsightService
 
 
 
@@ -94,6 +94,20 @@ class LLMService:
         )
         # ------------------------------------------------------------------
 
+
+        # -- 🆕  Insights Generator LLM + 체인 ----------------------------------
+        self.insights_generator_parser = JsonOutputParser()
+        self.insights_generator_runnable = (
+            INSIGHT_GENERATOR_PROMPT_TEMPLATE
+            | self.non_streaming_llm
+            | self.insights_generator_parser
+        )
+        self.insights_service: Optional[InsightService] = None 
+        # ------------------------------------------------------------------
+    
+    def set_insights_service(self, svc: InsightService) -> None:
+        self.insights_service = svc
+
     async def process_input_for_long_term_memory(self, user_id: str, user_input: str, local_timestamp_str: Optional[str] = None) -> None:
         """
         Analyzes user input to identify and store long-term health facts using LLMChain.
@@ -116,7 +130,6 @@ class LLMService:
                     parsed_llm_output = chain_response
                 elif isinstance(chain_response, str):
                     try:
-                        # If the JsonOutputParser somehow failed and returned a string, try to parse it.
                         parsed_llm_output = json.loads(chain_response)
                     except json.JSONDecodeError as e:
                         print(f"Error decoding string from chain_response as JSON: {str(e)}. String was: {chain_response}")
@@ -265,15 +278,32 @@ class LLMService:
                         return None
                     
                 type = classification.get("type")
+                        
                 if type == "HABIT_UPDATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
                     await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
+                    if self.insights_service:
+                        asyncio.create_task(
+                            self.insights_service.generate_insights(
+                                user_id=user_id,
+                                body_state=new_body_state_json,
+                                health_metrics=raw_health_metrics_from_db, 
+                            )
+                        )
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
                     await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
+                    if self.insights_service:
+                        asyncio.create_task(
+                            self.insights_service.generate_insights(
+                                user_id=user_id,
+                                body_state=new_body_state_json,
+                                health_metrics=raw_health_metrics_from_db, 
+                            )
+                        )
                 elif type == "SYMPTOM_REPORT":
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
                     await self.analyse_symptom(new_body_state_json, request.message)
@@ -292,7 +322,7 @@ class LLMService:
                 # traceback.print_exc()
                 return None
 
-    async def analyse_symptom(
+    async def llm_analyse_symptom(
         self, body_state: Dict[str, Any], user_input: str
     ) -> Dict[str, Any]:
         """Run the Symptom-analysis LLM and return parsed JSON."""
@@ -306,6 +336,17 @@ class LLMService:
         except Exception as e:
             print(f"Symptom analysis error: {e}")
             return {"needs_follow_up": False, "analysis": [], "recommendations": []}
+        
+    async def llm_generate_insights(self, user_id: str, body_state: Dict[str, Any], health_metrics: Dict[str, Any]) -> None:
+        """
+        Generates insights for the user.
+        """
+        if self.insights_service:
+            asyncio.create_task(
+                self.insights_service.generate_insights(user_id, body_state, health_metrics)
+            )
+        else:
+            print(f"Warning: Insights service not initialized for user {user_id}")
 
     async def _create_redis_event(self, user_id: str, new_body_state_json: Dict[str, Any], redis_cli: redis.Redis, chat_offset: int = 0) -> None:
         """

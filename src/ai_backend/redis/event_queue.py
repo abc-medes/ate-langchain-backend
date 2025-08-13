@@ -35,15 +35,30 @@ async def _persist_snapshot(body_service, user_id: str, snapshot: Dict[str, Any]
         body_state = snapshot.get("body_state", snapshot)
         await body_service.store_user_body_state(user_id, body_state, session_id, local_timestamp)
 
-# ─────────────────────────────────────────────────────────────
+async def _generate_insights_after_persist(insights_service, chat_service, user_id, snapshot):
+    body_state = snapshot.get("body_state", snapshot)
+    health_metrics = await chat_service.get_memorized_data(user_id)
+    await insights_service.generate_insights(user_id=user_id, body_state=body_state, health_metrics=health_metrics)
+
+def finalize_if_queue_empty(redis_cli, user_id, *, session_id, local_timestamp, body_simulator_service, insights_service, chat_service):
+    remaining = get_active_events(redis_cli, user_id)
+    if not remaining:
+        snapshot = get_snapshot(redis_cli, user_id)
+        if snapshot:
+            asyncio.create_task(_persist_snapshot(body_simulator_service, user_id, snapshot, session_id, local_timestamp))
+            asyncio.create_task(_generate_insights_after_persist(insights_service, chat_service, user_id, snapshot))
+        redis_cli.delete(f"user:{user_id}:body_state")
+
+# ----------------------------------------------------------------------
 def update_user_state(
     redis_cli: Redis,
     user_id: str,
     *,
     session_id: str,
     local_timestamp_str: str,
-    body_simulator_service=None,
-    persist_to_db: bool = False,
+    body_simulator_service,
+    insights_service,
+    chat_service,
 ) -> None:
     """
     • 현재 진행 중인 모든 이벤트를 재생(simulate)해 Redis snapshot을 수정
@@ -55,16 +70,6 @@ def update_user_state(
 
     events = get_active_events(redis_cli, user_id)
 
-    if not events:
-        if persist_to_db and body_simulator_service is not None:
-            snapshot = get_snapshot(redis_cli, user_id)
-            if snapshot:
-                asyncio.create_task(_persist_snapshot(body_simulator_service, user_id, snapshot, session_id, local_timestamp))
-        redis_cli.delete(f"user:{user_id}:body_state")
-        return
-
-    finished_event = False
-
     for event in events:
         duration = max(float(event.get("duration", 0.0)), 1.0)
         progress = clamp((now_ts - event["startTime"]) / duration)
@@ -73,13 +78,16 @@ def update_user_state(
         patch_snapshot(redis_cli, user_id, event["target"], event["metric"], value)
 
         if progress >= 1.0:
+            finalize_if_queue_empty(
+                redis_cli,
+                user_id,
+                session_id=session_id,
+                local_timestamp=local_timestamp,
+                body_simulator_service=body_simulator_service,
+                insights_service=insights_service,
+                chat_service=chat_service,
+            )
             remove_event(redis_cli, user_id, event)
-            finished_event = True
-
-    if finished_event and persist_to_db and body_simulator_service is not None:
-        snapshot = get_snapshot(redis_cli, user_id)
-        if snapshot:
-            asyncio.create_task(_persist_snapshot(body_simulator_service, user_id, snapshot, local_timestamp))
 
     if not get_active_events(redis_cli, user_id):
         redis_cli.delete(f"user:{user_id}:body_state")
