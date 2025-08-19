@@ -109,6 +109,14 @@ async def generate_health_chat(
             )
         )
 
+        asyncio.create_task(
+            llm_service_instance.process_input_for_long_term_memory(
+                user_id=user_id,
+                user_input=request.message,
+                local_timestamp_str=request.client_local_timestamp_iso,  # safe if None
+            )
+        )
+
         return StreamingResponse(stream, media_type="text/plain")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

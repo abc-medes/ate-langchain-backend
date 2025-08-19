@@ -185,14 +185,11 @@ class ChatService:
             return "\n".join(formatted_history)
 
     
-    @staticmethod
-    async def store_memorized_data(self, user_id: str, data: str) -> None:
+    async def store_long_term_health_data(self, user_id: str, data: Dict[str, Any]) -> None:
         """
         Store memorized data in health_metrics table under user_input_data.memorized_data
         """
         try:
-            cleaned_data = ChatService.extract_json(data)
-            
             response = self.supabase_client.table('health_metrics')\
                 .select('health_metrics')\
                 .eq('user_id', user_id)\
@@ -214,7 +211,7 @@ class ChatService:
             if 'memorized_data' not in current_metrics['user_input_data']:
                 current_metrics['user_input_data']['memorized_data'] = {}
                 
-            insights_data = json.loads(cleaned_data)
+            insights_data = data
             
             for insight in insights_data.get('insights', []):
                 insight_type = insight['type']
@@ -233,10 +230,9 @@ class ChatService:
                 .execute()
                 
         except Exception as e:
-            print(f"Error storing memorized data: {str(e)}")
+            print(f"Error storing long_term_health data: {str(e)}")
             print(f"User ID: {user_id}")
             print(f"Original data: {data}")
-            print(f"Cleaned data: {cleaned_data}")
             print(f"Current metrics: {current_metrics}")
 
     async def get_memorized_data(self, user_id: str) -> dict:

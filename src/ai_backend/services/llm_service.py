@@ -145,7 +145,7 @@ class LLMService:
                 if parsed_llm_output.get("is_long_term_memory") and parsed_llm_output.get("insights"):
                     # Ensure local_timestamp is in isoformat for JSON serialization
                     insights_to_store = {"insights": parsed_llm_output["insights"], "local_timestamp": local_timestamp.isoformat()}
-                    await self.chat_service.store_memorized_data(user_id, json.dumps(insights_to_store))
+                    await self.chat_service.store_long_term_health_data(user_id,insights_to_store)
 
                     print(f"Stored long-term memory for user {user_id}: {insights_to_store}")
 
@@ -471,98 +471,3 @@ class LLMService:
         except Exception as e:
             print(f"Classifier error: {e}")
             return {"type": "AMBIGUOUS_INPUT", "needs_follow_up": False}
-            
-    # async def generate_memory_response(
-    #     self,
-    #     prompt: str,
-    #     user_id: str,
-    #     lang: str = "en",
-    #     ai_prompt: Optional[str] = None
-    # ) -> str:
-    #     """Generate a memory response using OpenAI LLM with user-specific chat summary."""
-    #     with trace(name="generate_memory_response"):
-    #         try:
-    #             system_message_for_memory_llm = f"{MEMORY_ASSISTANT_PROMPT}\nLanguage: {lang}"
-
-    #             # Direct LLM call, does not use the LLMChain's memory by default
-    #             response = await llm.ainvoke([ # Assuming llm.ainvoke is available
-    #                 SystemMessage(content=system_message_for_memory_llm),
-    #                 HumanMessage(content=prompt)
-    #             ])
-                
-    #             ai_response_content = response.content if hasattr(response, 'content') else str(response)
-
-    #             # This stores the direct output of the MEMORY_ASSISTANT_PROMPT
-    #             # to the 'memorized_data' field via ChatService.store_memorized_data
-    #             # This is different from the long-term memory parsing chain.
-    #             await self.chat_service.store_memorized_data(user_id, ai_response_content)
-
-    #             return ai_response_content
-
-    #         except Exception as e:
-    #             print(f"Error generating memory response: {str(e)}")
-    #             return "I apologize, but I'm having trouble processing your request right now. Please try again later."
-            
-            
-    # def generate_rag_food_response(food_input: str):
-    #     """
-    #     Handles multiple food inputs.
-    #     Searches for food data in Supabase.
-    #     If not found, generates a response using AI, then stores it.
-    #     """
-    #     food_names = extract_food_names(food_input)  # Extract food names
-    #     retrieved_foods = search_foods_in_supabase(food_names)
-
-    #     final_results = {}
-
-    #     for food_name, food_data in retrieved_foods.items():
-    #         if food_data:
-    #             # If found in Supabase, return structured response
-    #             final_results[food_name] = {
-    #                 "name": food_data["name"],
-    #                 "calories": json.loads(food_data["nutrition"])["calories"],
-    #                 "protein": json.loads(food_data["nutrition"])["protein"],
-    #                 "carbs": json.loads(food_data["nutrition"])["carbs"],
-    #                 "fat": json.loads(food_data["nutrition"])["fat"],
-    #             }
-    #         else:
-    #             # If not found, generate AI-based response and store it
-    #             print(f"⚠️ {food_name} not found. Generating AI-based nutritional info.")
-
-    #             ai_prompt = f"""
-    #             Provide a structured nutritional breakdown for the food item '{food_name}'.
-    #             Include calories, protein, carbohydrates, and fat.
-    #             Return the response in JSON format:
-    #             {{
-    #                 "name": "{food_name}",
-    #                 "calories": <calories>,
-    #                 "protein": <protein>,
-    #                 "carbs": <carbs>,
-    #                 "fat": <fat>
-    #             }}
-    #             """
-    #             ai_response = llm.invoke(ai_prompt)
-
-    #             try:
-    #                 parsed_data = json.loads(extract_json(ai_response.content))
-
-    #                 # Store AI-generated data in Supabase
-    #                 store_food_in_supabase(
-    #                     food_name=parsed_data["name"],
-    #                     nutrition_data={
-    #                         "calories": parsed_data["calories"],
-    #                         "protein": parsed_data["protein"],
-    #                         "carbs": parsed_data["carbs"],
-    #                         "fat": parsed_data["fat"],
-    #                     },
-    #                 )
-
-    #                 final_results[food_name] = parsed_data  # Add new data to results
-
-    #             except json.JSONDecodeError as e:
-    #                 print(
-    #                     f"🚨 Failed to parse AI response for {food_name}: {ai_response.content}"
-    #                 )
-    #                 final_results[food_name] = None
-
-    #     return final_results
