@@ -44,15 +44,11 @@ async def body_state_stream(
             print(f"🔄 Iteration {iteration} - starting...")
             
             try:
-                print(f"📊 Getting Redis snapshot for user {user_id}")
                 redis_snapshot = get_snapshot(redis_cli, user_id)
-                print(f"📊 Redis snapshot result: {redis_snapshot is not None}")
                 
                 if redis_snapshot is not None:
                     snapshot = redis_snapshot
-                    print(f"📊 Using Redis snapshot")
                     
-                    print(f"🔄 Updating user state...")
                     update_user_state(
                         redis_cli,
                         user_id,
@@ -62,32 +58,19 @@ async def body_state_stream(
                         insights_service=insights_service,
                         chat_service=chat_service,
                     )
-                    print(f"✅ User state updated successfully")
                     db_fallback_snapshot = redis_snapshot  
                 else:
-                    print(f"📊 Redis snapshot is None, using DB fallback")
                     if db_fallback_snapshot is None:
-                        print(f"�� Fetching from body simulator service...")
                         db_fallback_snapshot = await body_simulator_service.get_user_body_state(user_id)
-                        print(f"�� DB fallback result: {db_fallback_snapshot is not None}")
                     snapshot = db_fallback_snapshot
 
-                print(f"📤 Preparing to send snapshot...")
-                print(f"📤 Snapshot type: {type(snapshot)}")
-                print(f"�� Snapshot keys: {snapshot.keys() if hasattr(snapshot, 'keys') else 'No keys'}")
                 
                 await websocket.send_json(snapshot)
-                print(f"📤 Data sent successfully (iteration {iteration})")
                 
-                print(f"⏰ Sleeping for 10 seconds...")
                 await asyncio.sleep(10)
-                print(f"⏰ Woke up after 10s sleep (iteration {iteration})")
                 
             except Exception as inner_e:
-                print(f"�� Error in iteration {iteration}: {inner_e}")
-                print(f"�� Error type: {type(inner_e)}")
                 import traceback
-                print(f"💥 Traceback: {traceback.format_exc()}")
                 raise inner_e  # Re-raise to be caught by outer exception handler
                 
     except WebSocketDisconnect as e:

@@ -113,13 +113,15 @@ async def generate_health_chat(
             llm_service_instance.process_input_for_long_term_memory(
                 user_id=user_id,
                 user_input=request.message,
-                local_timestamp_str=request.client_local_timestamp_iso,  # safe if None
+                local_timestamp_str=request.client_local_timestamp_iso,
             )
         )
 
         return StreamingResponse(stream, media_type="text/plain")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    
+
     
 @router.post("/initialize/body-simulator")
 async def initialize_body_simulator(
@@ -148,21 +150,23 @@ async def initialize_body_simulator(
         print(f"Error in initialize_body_simulator endpoint for user {user_id}: {str(e)}")
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
     
-@router.post("/generate/memory")
-async def generate_memory_chat(
+@router.post("/memory/process")
+async def process_memory_only(
     request: ChatMessage,
-    user_id: str = Depends(AuthService.verify_token)
+    user_id: str = Depends(AuthService.verify_token),
+    llm_service_instance: LLMService = Depends(get_llm_service),
 ):
-    """Generate memory response using OpenAI LLM."""
+    """
+    Process user input solely for long-term memory extraction and storage.
+    """
     try:
         await AuthService.verify_user_access(user_id)
-        
-        # response = await LLMService.generate_memory_response(
-        #     prompt=request.message,
-        #     user_id=user_id,
-        #     ai_prompt=request.ai_prompt
-        # )
-        return {"response": "response"}
+        await llm_service_instance.process_input_for_long_term_memory(
+            user_id=user_id,
+            user_input=request.message,
+            local_timestamp_str=request.client_local_timestamp_iso,
+        )
+        return {"status": "success"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
