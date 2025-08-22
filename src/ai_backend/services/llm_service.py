@@ -108,7 +108,7 @@ class LLMService:
     def set_insights_service(self, svc: InsightService) -> None:
         self.insights_service = svc
 
-    async def process_input_for_long_term_memory(self, user_id: str, user_input: str, local_timestamp_str: Optional[str] = None) -> None:
+    async def process_input_for_long_term_memory(self, user_id: str, user_input: str, local_timestamp_str: Optional[str] = None) -> Dict[str, Any]:
         """
         Analyzes user input to identify and store long-term health facts using LLMChain.
         """
@@ -133,32 +133,45 @@ class LLMService:
                         parsed_llm_output = json.loads(chain_response)
                     except json.JSONDecodeError as e:
                         print(f"Error decoding string from chain_response as JSON: {str(e)}. String was: {chain_response}")
-                        parsed_llm_output = {} # Default to empty if string parsing fails
+                        parsed_llm_output = {} 
                 else:
-                    # If it's neither a dict nor a string, it's unexpected.
                     print(f"Warning: Unexpected type from memory_chain for user {user_id}. Type: {type(chain_response)}. Value: {chain_response}")
                     parsed_llm_output = {}
-
 
                 print(f"Memory Chain LLM Output for user {user_id}: {parsed_llm_output}")
 
                 if parsed_llm_output.get("is_long_term_memory") and parsed_llm_output.get("insights"):
-                    # Ensure local_timestamp is in isoformat for JSON serialization
                     insights_to_store = {"insights": parsed_llm_output["insights"], "local_timestamp": local_timestamp.isoformat()}
                     await self.chat_service.store_long_term_health_data(user_id,insights_to_store)
 
                     print(f"Stored long-term memory for user {user_id}: {insights_to_store}")
 
                     await self.initialize_body_simulator_for_user(user_id, local_timestamp_str)
+                    return {
+                        "is_long_term_memory": True,
+                        "category": parsed_llm_output.get("category"),
+                        "insights": parsed_llm_output.get("insights", []),
+                        "summary_of_input": parsed_llm_output.get("summary_of_input"),
+                        "local_timestamp": local_timestamp.isoformat(),
+                        "stored": True,
+                    }
                 else:
                     print(f"No long-term memory identified or extracted for user {user_id} from input: '{user_input}'. Parsed output: {parsed_llm_output}")
+                    return {
+                        "is_long_term_memory": bool(parsed_llm_output.get("is_long_term_memory")),
+                        "category": parsed_llm_output.get("category"),
+                        "insights": parsed_llm_output.get("insights", []),
+                        "summary_of_input": parsed_llm_output.get("summary_of_input"),
+                        "local_timestamp": local_timestamp.isoformat(),
+                        "stored": False,
+                    }
 
             except json.JSONDecodeError as e:
-                # This exception block might be redundant if the above handles string parsing failure,
-                # but kept for safety if an error occurs before the explicit parsing attempt.
                 print(f"Error decoding JSON from memory_chain LLM response: {str(e)}. Raw response: {raw_chain_response_for_debug}")
+                return {"error": str(e), "stored": False}
             except Exception as e:
                 print(f"Error in process_input_for_long_term_memory_chain for user {user_id}: {str(e)}. Raw response: {raw_chain_response_for_debug}")
+                return {"error": str(e), "stored": False}
 
     async def initialize_body_simulator_for_user(
     self,

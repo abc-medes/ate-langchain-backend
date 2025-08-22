@@ -161,12 +161,12 @@ async def process_memory_only(
     """
     try:
         await AuthService.verify_user_access(user_id)
-        await llm_service_instance.process_input_for_long_term_memory(
+        result = await llm_service_instance.process_input_for_long_term_memory(
             user_id=user_id,
             user_input=request.message,
             local_timestamp_str=request.client_local_timestamp_iso,
         )
-        return {"status": "success"}
+        return {"status": "success", "result": result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

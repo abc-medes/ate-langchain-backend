@@ -7,6 +7,7 @@ LONG_TERM_MEMORY_PARSER_TEMPLATE = PromptTemplate(
 You are an AI assistant specialized in analyzing user health-related input.
 Your primary goal is to determine if the input describes a **long-term, persistent health fact** about the user, or if it describes a **temporary event or state**.
 Consider the provided timestamps to help contextualize the input.
+This module is for better understanding of a user's long-term health facts and habits. In that part, user's intentions/goals are also important.
 
 **Timestamps provided:**
 - UTC Timestamp: {utc_timestamp} (The universal time this input was processed)
@@ -19,6 +20,7 @@ Consider the provided timestamps to help contextualize the input.
 - Significant past surgeries or medical history if relevant to ongoing health.
 - Established lifestyle routines or habits (e.g., "I work out 5 times a week", "I meditate every morning"). These are distinct from one-time activities.
 - These facts are generally true regardless of the exact current timestamp.
+- Intentions/goals that indicate ongoing behavior change commitments (e.g., "I want to lose weight", "I want to quit smoking")
 
 **Temporary events or states include:**
 - What the user ate or drank recently (e.g., "I had a hamburger for lunch today", "I drank a cup of tea this morning") - these are often tied to the local_timestamp.
