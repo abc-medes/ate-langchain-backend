@@ -5,7 +5,6 @@ from typing import Dict, Any, Optional, List
 from supabase import Client
 from langchain_core.runnables import Runnable
 from datetime import datetime, timezone
-from ai_backend.models.insights_model import InsightItem, InsightsRecord
 
 class InsightService:
     """

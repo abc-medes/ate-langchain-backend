@@ -15,6 +15,7 @@ from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.chat_service import ChatService
 from ai_backend.services.llm_service import LLMService
 from ai_backend.services.insights_service import InsightService
+from ai_backend.services.setting_service import SettingService
 from fastapi.responses import StreamingResponse
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -59,8 +60,10 @@ profile_service_singleton = BodyProfileService(db_client=supabase_client_singlet
 chat_service_singleton = ChatService(db_client=supabase_client_singleton)
 llm_service_singleton = LLMService(body_simulator_service=body_simulator_service_singleton, chat_service=chat_service_singleton, profile_service=profile_service_singleton)
 insight_service_singleton = InsightService(db_client=supabase_client_singleton, insights_generator_runnable=llm_service_singleton.insights_generator_runnable)
+setting_service_singleton = SettingService(db_client=supabase_client_singleton)
 
 llm_service_singleton.set_insights_service(insight_service_singleton)
+llm_service_singleton.set_setting_service(setting_service_singleton)
 
 def get_llm_service() -> LLMService:
     """Dependency to get the singleton LLMService instance."""
@@ -151,17 +154,17 @@ async def initialize_body_simulator(
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
     
 @router.post("/memory/process")
-async def process_memory_only(
+async def process_settings_or_memory(
     request: ChatMessage,
     user_id: str = Depends(AuthService.verify_token),
     llm_service_instance: LLMService = Depends(get_llm_service),
 ):
     """
-    Process user input solely for long-term memory extraction and storage.
+    Process user input for either AI settings updates or long-term memory extraction.
     """
     try:
         await AuthService.verify_user_access(user_id)
-        result = await llm_service_instance.process_input_for_long_term_memory(
+        result = await llm_service_instance.process_user_settings_or_memory(
             user_id=user_id,
             user_input=request.message,
             local_timestamp_str=request.client_local_timestamp_iso,

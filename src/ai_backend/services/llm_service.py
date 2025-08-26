@@ -6,6 +6,7 @@ import functools
 import redis
 from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
 from ai_backend.models.chat_model import ChatMessage, ChatMessageDTO
+from ai_backend.prompts.ai_settings import AI_SETTINGS_PROMPT_TEMPLATE
 from ai_backend.prompts.chat_divider import CHAT_DIVIDER_PROMPT_TEMPLATE
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
@@ -14,6 +15,7 @@ from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_T
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.prompts.main_chat_template import CLASSIFICATION_GUIDES, MAIN_CHAT_PROMPT_TEMPLATE
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
+from ai_backend.prompts.settings_or_memory_router import SETTINGS_OR_MEMORY_ROUTER_PROMPT_TEMPLATE
 from ai_backend.prompts.systom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
 from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.redis.event_queue import add_event
@@ -27,7 +29,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 from langgraph.graph import StateGraph, START, END
 from langchain_core.runnables import RunnableConfig
 from ai_backend.services.insights_service import InsightService
-
+from ai_backend.services.setting_service import SettingService
 
 
 class LLMService:
@@ -104,9 +106,27 @@ class LLMService:
         )
         self.insights_service: Optional[InsightService] = None 
         # ------------------------------------------------------------------
+
+        # -- 🆕  AI Settings LLM + 체인 ----------------------------------
+        self.settings_or_memory_router_chain = (
+            SETTINGS_OR_MEMORY_ROUTER_PROMPT_TEMPLATE
+            | self.classifier_llm
+            | self.classifier_output_parser
+        )
+
+        self.ai_settings_output_parser = JsonOutputParser()
+        self.ai_settings_chain = (
+            AI_SETTINGS_PROMPT_TEMPLATE
+            | self.non_streaming_llm
+            | self.ai_settings_output_parser
+        )
+        # ------------------------------------------------------------------
     
     def set_insights_service(self, svc: InsightService) -> None:
         self.insights_service = svc
+
+    def set_setting_service(self, svc: SettingService) -> None:
+        self.setting_service = svc
 
     async def process_input_for_long_term_memory(self, user_id: str, user_input: str, local_timestamp_str: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -484,3 +504,78 @@ class LLMService:
         except Exception as e:
             print(f"Classifier error: {e}")
             return {"type": "AMBIGUOUS_INPUT", "needs_follow_up": False}
+        
+    async def classify_settings_or_memory(self, user_input: str) -> Dict[str, Any]:
+        try:
+            result = await self.settings_or_memory_router_chain.ainvoke({"user_input": user_input})
+            return result if isinstance(result, dict) else json.loads(result)
+        except Exception as e:
+            print(f"Settings/Mem router error: {e}")
+            return {"route": "IGNORE", "confidence": 0.0}
+        
+    async def process_input_for_ai_settings(
+        self,
+        user_id: str,
+        user_input: str
+    ) -> Dict[str, Any]:
+        """
+        Parses AI settings from the user's input and updates persistence via settings service.
+        """
+        try:
+            parsed = await self.ai_settings_chain.ainvoke({"user_input": user_input})
+            if isinstance(parsed, str):
+                try:
+                    parsed = json.loads(parsed)
+                except json.JSONDecodeError:
+                    parsed = {"settings": {}}
+
+            settings = parsed.get("settings") or {}
+            updated = False
+
+            settings_svc = getattr(self, "setting_service", None) or getattr(self, "settings_service", None)
+            if settings_svc:
+                await settings_svc.update_ai_settings(user_id, settings)
+                updated = True
+            else:
+                print("Warning: settings service not configured; skipping update.")
+
+            return {
+                "is_ai_settings": True,
+                "updated": updated,
+                "settings": settings,
+                "summary_of_input": parsed.get("summary_of_input"),
+            }
+        except Exception as e:
+            print(f"Error in process_input_for_ai_settings for user {user_id}: {e}")
+            return {"is_ai_settings": True, "updated": False, "settings": {}}
+        
+    async def process_user_settings_or_memory(
+        self,
+        user_id: str,
+        user_input: str,
+        local_timestamp_str: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Routes user input: if it's AI settings, update them; otherwise, run long-term memory pipeline.
+        """
+        try:
+            route_obj = await self.classify_settings_or_memory(user_input)
+            route = (route_obj or {}).get("route", "IGNORE")
+
+            if route == "AI_SETTINGS":
+                settings_res = await self.process_input_for_ai_settings(user_id=user_id, user_input=user_input)
+                return {"path": "ai_settings", **settings_res}
+
+            if route == "MEMORY":
+                memory_res = await self.process_input_for_long_term_memory(
+                    user_id=user_id,
+                    user_input=user_input,
+                    local_timestamp_str=local_timestamp_str,
+                )
+                return {"path": "long_term_memory", **memory_res}
+
+            return {"path": "ignored", "updated": False, "stored": False}
+
+        except Exception as e:
+            print(f"Error in process_user_settings_or_memory for user {user_id}: {e}")
+            return {"error": str(e), "updated": False}
