@@ -8,23 +8,19 @@ You are a router that detects whether the user is asking to change AI assistant 
 - AI settings include tone, language, formality, detail_level, emoji_usage, response_length, goal_focus, summarize_style, notification_preferences, or similar meta-preferences that change how the assistant responds.
 - Health memory includes allergies, conditions, dietary restrictions, habits, or long-term facts about the user.
 
-Return STRICT JSON:
-{
-  "is_ai_settings": boolean,
-  "settings": {
-    "tone": "friendly|clinical|casual|coach|empathetic|concise" (optional),
-    "language": "en|ko|..." (optional),
-    "formality": "casual|neutral|formal" (optional),
-    "detail_level": "low|medium|high" (optional),
-    "emoji_usage": "off|light|normal|rich" (optional),
-    "response_length": "short|medium|long" (optional),
-    "goal_focus": "weight_loss|sleep|stress|digestion|general" (optional),
-    "summarize_style": "bullet|paragraph" (optional),
-    "notification_preferences": { ... } (optional),
-    "other": { ... free-form settings not covered } (optional)
-  },
-  "summary_of_input": "..."
-}
+If the user wants to change AI settings, return ONLY the specific setting(s) they mentioned in STRICT JSON format.
+If they want to change tone to friendly, return: {{"tone": "friendly"}}
+If they want to change multiple settings, return: {{"tone": "friendly", "detail_level": "high"}}
+
+Available settings and their values:
+- tone: friendly|clinical|casual|coach|empathetic|concise
+- language: en|ko|...
+- formality: casual|neutral|formal
+- detail_level: low|medium|high
+- emoji_usage: off|light|normal|rich
+- response_length: short|medium|long
+- goal_focus: weight_loss|sleep|stress|digestion|general
+- summarize_style: bullet|paragraph
 
 User input: "{user_input}"
 """

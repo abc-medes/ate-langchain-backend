@@ -228,6 +228,8 @@ class ChatService:
                 })\
                 .eq('user_id', user_id)\
                 .execute()
+            
+            return current_metrics
                 
         except Exception as e:
             print(f"Error storing long_term_health data: {str(e)}")

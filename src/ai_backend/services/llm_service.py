@@ -30,14 +30,23 @@ from langgraph.graph import StateGraph, START, END
 from langchain_core.runnables import RunnableConfig
 from ai_backend.services.insights_service import InsightService
 from ai_backend.services.setting_service import SettingService
+from ai_backend.models.response_model import (
+    SettingsOrMemoryResponse, 
+    AISettingsResponse, 
+    LongTermMemoryResponse, 
+    IgnoredResponse, 
+    ErrorResponse
+)
 
 
 class LLMService:
-    def __init__(self, body_simulator_service, chat_service, profile_service):
+    def __init__(self, body_simulator_service, chat_service, profile_service, setting_service, insights_service):
 
         self.body_simulator_service = body_simulator_service
         self.chat_service = chat_service
         self.profile_service = profile_service
+        self.setting_service = setting_service
+        self.insights_service = insights_service
         
         self.fast_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
         self.streaming_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
@@ -97,17 +106,8 @@ class LLMService:
         # ------------------------------------------------------------------
 
 
-        # -- 🆕  Insights Generator LLM + 체인 ----------------------------------
-        self.insights_generator_parser = JsonOutputParser()
-        self.insights_generator_runnable = (
-            INSIGHT_GENERATOR_PROMPT_TEMPLATE
-            | self.non_streaming_llm
-            | self.insights_generator_parser
-        )
-        self.insights_service: Optional[InsightService] = None 
-        # ------------------------------------------------------------------
 
-        # -- 🆕  AI Settings LLM + 체인 ----------------------------------
+        # -- ��  AI Settings LLM + 체인 ----------------------------------
         self.settings_or_memory_router_chain = (
             SETTINGS_OR_MEMORY_ROUTER_PROMPT_TEMPLATE
             | self.classifier_llm
@@ -162,29 +162,16 @@ class LLMService:
 
                 if parsed_llm_output.get("is_long_term_memory") and parsed_llm_output.get("insights"):
                     insights_to_store = {"insights": parsed_llm_output["insights"], "local_timestamp": local_timestamp.isoformat()}
-                    await self.chat_service.store_long_term_health_data(user_id,insights_to_store)
+                    stored_metrics = await self.chat_service.store_long_term_health_data(user_id,insights_to_store)
 
                     print(f"Stored long-term memory for user {user_id}: {insights_to_store}")
 
-                    await self.initialize_body_simulator_for_user(user_id, local_timestamp_str)
-                    return {
-                        "is_long_term_memory": True,
-                        "category": parsed_llm_output.get("category"),
-                        "insights": parsed_llm_output.get("insights", []),
-                        "summary_of_input": parsed_llm_output.get("summary_of_input"),
-                        "local_timestamp": local_timestamp.isoformat(),
-                        "stored": True,
-                    }
+                    asyncio.create_task(self.initialize_body_simulator_for_user(user_id, local_timestamp_str))
+                    return stored_metrics
                 else:
                     print(f"No long-term memory identified or extracted for user {user_id} from input: '{user_input}'. Parsed output: {parsed_llm_output}")
-                    return {
-                        "is_long_term_memory": bool(parsed_llm_output.get("is_long_term_memory")),
-                        "category": parsed_llm_output.get("category"),
-                        "insights": parsed_llm_output.get("insights", []),
-                        "summary_of_input": parsed_llm_output.get("summary_of_input"),
-                        "local_timestamp": local_timestamp.isoformat(),
-                        "stored": False,
-                    }
+                    return {}
+                
 
             except json.JSONDecodeError as e:
                 print(f"Error decoding JSON from memory_chain LLM response: {str(e)}. Raw response: {raw_chain_response_for_debug}")
@@ -517,7 +504,7 @@ class LLMService:
         self,
         user_id: str,
         user_input: str
-    ) -> Dict[str, Any]:
+    ) -> AISettingsResponse:
         """
         Parses AI settings from the user's input and updates persistence via settings service.
         """
@@ -527,34 +514,21 @@ class LLMService:
                 try:
                     parsed = json.loads(parsed)
                 except json.JSONDecodeError:
-                    parsed = {"settings": {}}
+                    parsed = {}
 
-            settings = parsed.get("settings") or {}
-            updated = False
+            updated_settings = await self.setting_service.update_ai_settings(user_id, parsed)
 
-            settings_svc = getattr(self, "setting_service", None) or getattr(self, "settings_service", None)
-            if settings_svc:
-                await settings_svc.update_ai_settings(user_id, settings)
-                updated = True
-            else:
-                print("Warning: settings service not configured; skipping update.")
-
-            return {
-                "is_ai_settings": True,
-                "updated": updated,
-                "settings": settings,
-                "summary_of_input": parsed.get("summary_of_input"),
-            }
+            return updated_settings
         except Exception as e:
             print(f"Error in process_input_for_ai_settings for user {user_id}: {e}")
-            return {"is_ai_settings": True, "updated": False, "settings": {}}
+            return AISettingsResponse(updated_value={})
         
     async def process_user_settings_or_memory(
         self,
         user_id: str,
         user_input: str,
         local_timestamp_str: Optional[str] = None
-    ) -> Dict[str, Any]:
+    ) -> SettingsOrMemoryResponse:
         """
         Routes user input: if it's AI settings, update them; otherwise, run long-term memory pipeline.
         """
@@ -563,8 +537,11 @@ class LLMService:
             route = (route_obj or {}).get("route", "IGNORE")
 
             if route == "AI_SETTINGS":
-                settings_res = await self.process_input_for_ai_settings(user_id=user_id, user_input=user_input)
-                return {"path": "ai_settings", **settings_res}
+                updated_settings = await self.process_input_for_ai_settings(user_id=user_id, user_input=user_input,)
+                return {
+                    "path": "ai_settings",
+                    "updated_value": updated_settings,
+                }
 
             if route == "MEMORY":
                 memory_res = await self.process_input_for_long_term_memory(
@@ -572,10 +549,13 @@ class LLMService:
                     user_input=user_input,
                     local_timestamp_str=local_timestamp_str,
                 )
-                return {"path": "long_term_memory", **memory_res}
+                return {
+                    "path": "long_term_memory",
+                    "updated_value": memory_res,
+                }
 
-            return {"path": "ignored", "updated": False, "stored": False}
+            return IgnoredResponse()
 
         except Exception as e:
             print(f"Error in process_user_settings_or_memory for user {user_id}: {e}")
-            return {"error": str(e), "updated": False}
+            return ErrorResponse()

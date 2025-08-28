@@ -1,10 +1,23 @@
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from ai_backend.routers import chat
 from ai_backend.routers import vector
 from ai_backend.routers import body_state_socket
 
 app = FastAPI(title="AI Backend API")
+
+@app.middleware("http")
+async def add_charset_middleware(request: Request, call_next):
+    response = await call_next(request)
+    
+    # Add charset=utf-8 to text responses if not already present
+    if "text/" in response.headers.get("content-type", ""):
+        if "charset=utf-8" not in response.headers.get("content-type", ""):
+            current_type = response.headers.get("content-type", "")
+            response.headers["content-type"] = f"{current_type}; charset=utf-8"
+    
+    return response
+
 
 # Register routers
 app.include_router(chat.router, prefix="/api")

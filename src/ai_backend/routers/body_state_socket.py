@@ -8,7 +8,7 @@ from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.insights_service import InsightService
 from ai_backend.services.chat_service import ChatService
-from ai_backend.routers.chat import get_body_simulator_service, get_redis_client, get_insights_service, get_chat_service
+from ai_backend.routers.chat import get_body_simulator_service, get_redis_client, get_insight_service, get_chat_service
 
 router = APIRouter()
 
@@ -20,7 +20,7 @@ async def body_state_stream(
     local_timestamp: str = Query(...),
     redis_cli: redis.Redis = Depends(get_redis_client),
     body_simulator_service: BodySimulatorService = Depends(get_body_simulator_service),
-    insights_service: InsightService = Depends(get_insights_service),
+    insights_service: InsightService = Depends(get_insight_service),
     chat_service: ChatService = Depends(get_chat_service),
 ):
     """Streams the user's body state every 10 s."""

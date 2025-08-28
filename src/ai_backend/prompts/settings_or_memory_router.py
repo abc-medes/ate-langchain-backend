@@ -9,10 +9,10 @@ You are a router. Decide whether the user message is (A) asking to change AI ass
 - Health memory examples: allergies, conditions, dietary restrictions, habits, long-term facts.
 
 Return STRICT JSON:
-{
+{{
   "route": "AI_SETTINGS" | "MEMORY" | "IGNORE",
   "confidence": 0.0-1.0
-}
+}}
 
 User input: "{user_input}"
 """

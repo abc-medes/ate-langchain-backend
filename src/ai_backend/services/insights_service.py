@@ -2,9 +2,13 @@ import datetime
 import json
 import asyncio
 from typing import Dict, Any, Optional, List
+from langchain_openai import ChatOpenAI
 from supabase import Client
-from langchain_core.runnables import Runnable
 from datetime import datetime, timezone
+from langchain_core.output_parsers import JsonOutputParser
+
+from ai_backend.config import OPENAI_API_KEY
+from ai_backend.prompts.insights_generator import INSIGHT_GENERATOR_PROMPT_TEMPLATE
 
 class InsightService:
     """
@@ -13,12 +17,24 @@ class InsightService:
     
     TABLE_NAME = "personal_insights"
     
-    def __init__(self, db_client: Client, insights_generator_runnable: Runnable):
+    def __init__(self, db_client: Client):
         if db_client is None:
             raise ConnectionError("A valid Supabase client was not provided to InsightService.")
         self.db_client = db_client
-        self.insights_generator_runnable = insights_generator_runnable
+        self.non_streaming_llm = ChatOpenAI(model_name="gpt-4.1", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
+      
     
+        # -- 🆕  Insights Generator LLM + 체인 ----------------------------------
+        self.insights_generator_parser = JsonOutputParser()
+        self.insights_generator_runnable = (
+            INSIGHT_GENERATOR_PROMPT_TEMPLATE
+            | self.non_streaming_llm
+            | self.insights_generator_parser
+        )
+        self.insights_service: Optional[InsightService] = None 
+        # ------------------------------------------------------------------
+
+
     async def generate_insights(
         self, 
         user_id: str, 

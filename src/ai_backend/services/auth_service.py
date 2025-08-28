@@ -2,9 +2,12 @@ from fastapi import HTTPException, Header
 from supabase import create_client, Client
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 from typing import Optional, Dict, Any
-
+import base64, json
+role = json.loads(base64.urlsafe_b64decode(SUPABASE_PRIVATE_KEY.split('.')[1] + '=='))['role']
+print("DEBUG service key role =", role)
 # Initialize Supabase client
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
+supabase.postgrest.auth(SUPABASE_PRIVATE_KEY)
 
 class AuthService:
     @staticmethod
@@ -163,4 +166,29 @@ class AuthService:
             raise HTTPException(
                 status_code=500,
                 detail=f"Sign out failed: {str(e)}"
+            )
+
+    @staticmethod
+    async def get_user_db_client(authorization: str = Header(...)) -> Client:
+        """
+        Verify token and return a user-specific Supabase client for RLS operations.
+        """
+        try:
+            token = authorization.replace('Bearer ', '')
+            user = supabase.auth.get_user(token)
+            
+            if not user:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Invalid token"
+                )
+            
+            # Create user-specific client with their token
+            user_db_client = create_client(SUPABASE_URL, token)
+            return user_db_client
+            
+        except Exception as e:
+            raise HTTPException(
+                status_code=401,
+                detail=f"Authentication failed: {str(e)}"
             )
