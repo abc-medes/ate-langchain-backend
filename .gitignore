@@ -28,7 +28,6 @@ instance/
 
 # Docker
 docker-compose.override.yml
-Dockerfile
 *.dockerignore
 
 # Logs
