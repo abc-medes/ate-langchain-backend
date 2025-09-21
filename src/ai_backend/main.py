@@ -1,3 +1,4 @@
+import os
 import uvicorn
 from fastapi import FastAPI, Request
 from ai_backend.routers import chat
@@ -32,4 +33,10 @@ def health_check():
 
 def start():
     """Entry point for Poetry script to launch the Uvicorn server."""
-    uvicorn.run("ai_backend.main:app", host="0.0.0.0", port=8080, reload=True)
+    # Use environment variable for port (Railway provides this)
+    port = int(os.environ.get("PORT", 8080))
+    uvicorn.run("ai_backend.main:app", host="0.0.0.0", port=port, reload=False)
+
+# For production deployment
+if __name__ == "__main__":
+    start()

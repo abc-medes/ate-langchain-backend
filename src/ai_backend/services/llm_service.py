@@ -549,6 +549,7 @@ class LLMService:
                     user_input=user_input,
                     local_timestamp_str=local_timestamp_str,
                 )
+                
                 return {
                     "path": "long_term_memory",
                     "updated_value": memory_res,
