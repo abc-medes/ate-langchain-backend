@@ -4,7 +4,7 @@ import asyncio
 
 import redis
 from supabase import create_client, Client
-from ai_backend.config import REDIS_HOST, REDIS_PORT, SUPABASE_PRIVATE_KEY, SUPABASE_URL
+from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL, REDIS_URL
 from ai_backend.models.chat_model import ChatMessage
 from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_profile_service import BodyProfileService
@@ -24,15 +24,22 @@ supabase_client_singleton = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 supabase_client_singleton.postgrest.auth(SUPABASE_PRIVATE_KEY)
 
 try:
-    redis_client_singleton = redis.Redis(
-        host=REDIS_HOST,
-        port=int(REDIS_PORT),
-        decode_responses=True,      # str in / str out
-        health_check_interval=30    # optional
+    # prod
+    redis_client_singleton = redis.from_url(
+            REDIS_URL,
+            decode_responses=True,
+            health_check_interval=30
     )
+    # local
+    # redis_client_singleton = redis.Redis(
+    #     host=REDIS_HOST,
+    #     port=int(REDIS_PORT),
+    #     decode_responses=True,      # str in / str out
+    #     health_check_interval=30    # optional
+    # )
     redis_client_singleton.ping()
 except Exception as e:
-    print(f"FATAL: Could not initialize Supabase client. {e}")
+    print(f"FATAL: Could not initialize redis client. {e}")
     redis_client_singleton = None
 
 

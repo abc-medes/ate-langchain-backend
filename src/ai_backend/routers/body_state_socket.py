@@ -2,8 +2,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, Query
 import asyncio, redis
 
 from ai_backend.redis.snapshot import get_snapshot
-from ai_backend.redis.event_queue import delete_user_keys, update_user_state
-from ai_backend.config import REDIS_HOST, REDIS_PORT
+from ai_backend.redis.event_queue import update_user_state
 from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.insights_service import InsightService
