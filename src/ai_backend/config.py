@@ -14,7 +14,7 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_PRIVATE_KEY = os.getenv("SUPABASE_PRIVATE_KEY")
 
 # prod
-REDIS_URL = os.getenv("redis://default:RuCjxaVoXKfDtkZTpMpdONYQyEDgCVdR@redis.railway.internal:6379")
+REDIS_URL = os.getenv("REDIS_URL")
 # local
 REDIS_HOST = os.getenv("REDIS_HOST")
 REDIS_PORT = os.getenv("REDIS_PORT")
