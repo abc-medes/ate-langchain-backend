@@ -49,7 +49,7 @@ class LLMService:
         self.insights_service = insights_service
         
         self.fast_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
-        self.streaming_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.streaming_llm = ChatOpenAI(model_name="gpt-5", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
         self.non_streaming_llm = ChatOpenAI(model_name="gpt-4.1", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
 
         self.memory_chain_output_parser = JsonOutputParser()
