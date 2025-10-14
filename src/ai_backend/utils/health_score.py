@@ -287,7 +287,7 @@ def calculate_overall_health_score(body_state: Dict[str, Dict[str, float]]) -> D
             diagnosis_lines.append("")  # Empty line
         diagnosis_lines.append("Areas of Concern ⚠️")
         for c in concerns:
-            diagnosis_lines.append(f"- {c['organ']}: {s['summary']}")
+            diagnosis_lines.append(f"- {c['organ']}: {c['summary']}")
     
     diagnosis_text = "\n".join(diagnosis_lines) if diagnosis_lines else "Overall health is balanced."
     

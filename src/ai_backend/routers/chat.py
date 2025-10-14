@@ -4,7 +4,7 @@ import asyncio
 
 import redis
 from supabase import create_client, Client
-from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL, REDIS_URL
+from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL, REDIS_URL, REDIS_HOST, REDIS_PORT
 from ai_backend.models.chat_model import ChatMessage
 from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_profile_service import BodyProfileService

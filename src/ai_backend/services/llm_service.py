@@ -49,7 +49,7 @@ class LLMService:
         self.insights_service = insights_service
         
         self.fast_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
-        self.streaming_llm = ChatOpenAI(model_name="gpt-5", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.streaming_llm = ChatOpenAI(model_name="gpt-5", api_key=OPENAI_API_KEY, streaming=True)
         self.non_streaming_llm = ChatOpenAI(model_name="gpt-4.1", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
 
         self.memory_chain_output_parser = JsonOutputParser()
@@ -143,8 +143,6 @@ class LLMService:
                 chain_response = self.memory_chain.invoke(chain_input)
                 raw_chain_response_for_debug = chain_response # Store for debugging
                 
-                print(f"DEBUG: Raw chain_response from memory_chain for user {user_id}: {chain_response}")
-                print(f"DEBUG: Type of Raw chain_response for user {user_id}: {type(chain_response)}")
 
                 if isinstance(chain_response, dict):
                     parsed_llm_output = chain_response
@@ -157,8 +155,6 @@ class LLMService:
                 else:
                     print(f"Warning: Unexpected type from memory_chain for user {user_id}. Type: {type(chain_response)}. Value: {chain_response}")
                     parsed_llm_output = {}
-
-                print(f"Memory Chain LLM Output for user {user_id}: {parsed_llm_output}")
 
                 if parsed_llm_output.get("is_long_term_memory") and parsed_llm_output.get("insights"):
                     insights_to_store = {"insights": parsed_llm_output["insights"], "local_timestamp": local_timestamp.isoformat()}
