@@ -43,7 +43,6 @@ class InsightService:
     ) -> Optional[List[Dict[str, Any]]]:
         try:
             current_insights = await self.get_current_insights(user_id)
-            print(f"[Insights] existing_count={len(current_insights)} body_state_keys={list(body_state.keys())[:8]}")
 
             prompt_data = {
                 "body_state_json": json.dumps(body_state, indent=2),
@@ -51,69 +50,40 @@ class InsightService:
                 "health_metrics_json": json.dumps(health_metrics, indent=2)
             }
 
-            # — Debug: prompt sizes (helps detect runaway prompts)
-            print(f"[Insights][DEBUG] prompt_sizes body={len(prompt_data['body_state_json'])} "
-                  f"current={len(prompt_data['current_insights_json'])} "
-                  f"metrics={len(prompt_data['health_metrics_json'])}")
-
             # LLM invoke
             llm_response = await self.insights_generator_runnable.ainvoke(prompt_data)
 
-            # — Debug: raw response
-            print(f"[Insights][DEBUG] llm_response_type={type(llm_response)}")
             if isinstance(llm_response, str):
-                print(f"[Insights][DEBUG] llm_response_str_preview={llm_response[:800]}...")
                 try:
                     parsed_response = json.loads(llm_response)
                 except json.JSONDecodeError as e:
-                    print(f"[Insights][DEBUG] json_decode_error={e}")
+                    print(f"[Insights] JSON decode error: {e}")
                     return None
             elif isinstance(llm_response, dict):
-                print(f"[Insights][DEBUG] llm_response_keys={list(llm_response.keys())}")
                 parsed_response = llm_response
             else:
-                print(f"[Insights][DEBUG] unexpected_llm_response={llm_response}")
+                print(f"[Insights] Unexpected LLM response type: {type(llm_response)}")
                 return None
 
-            # After parsed_response is set and before store:
-            try:
-                print("[Insights][DEBUG] llm_response_pretty=\n" + json.dumps(parsed_response, ensure_ascii=False, indent=2))
-            except Exception as e:
-                print(f"[Insights][DEBUG] pretty_dump_error={e}; raw_type={type(parsed_response)} raw={parsed_response}")
-
             insights = parsed_response.get("insights", [])
-            print(f"[Insights] LLM returned insights_count={len(insights)}")
-
-            # Per-item debug to identify the problematic fields (like priority)
-            for idx, it in enumerate(insights):
-                try:
-                    print(f"[Insights][DEBUG] insight[{idx}] "
-                          f"priority={it.get('priority')} "
-                          f"icon={it.get('icon')} "
-                          f"title={it.get('title')} "
-                          f"value={it.get('value')}")
-                except Exception as e:
-                    print(f"[Insights][DEBUG] insight[{idx}] print_error={e} raw={it}")
 
             if insights:
-                # No sanitization: attempt to store as-is (will surface validation issues clearly)
+                # Sanitize priority values
                 for it in insights:
                     try:
                         it["priority"] = max(1, min(int(it.get("priority", 3)), 5))
                     except Exception:
                         it["priority"] = 3
                 ok = await self.store_insights(user_id, insights, body_state)
-                print(f"[Insights] store_insights() {'OK' if ok else 'FAILED'} user={user_id}")
+                if not ok:
+                    print(f"[Insights] Failed to store insights for user {user_id}")
                 return insights
 
-            print(f"[Insights] No insights generated user={user_id}")
             return None
 
         except Exception as e:
-            print(f"[Insights] ERROR user={user_id}: {e}")
+            print(f"[Insights] Error generating insights for user {user_id}: {e}")
             return None
-        finally:
-            print(f"[Insights] generate_insights() END user={user_id}")
     
     async def get_current_insights(self, user_id: str) -> List[Dict[str, Any]]:
         """
@@ -133,7 +103,6 @@ class InsightService:
                 )
             )
             if not resp or getattr(resp, "data", None) is None:
-                print(f"[Insights] No previous insights row for user={user_id}")
                 return []
             data = resp.data
             if isinstance(data, dict) and "insights" in data and isinstance(data["insights"], list):
@@ -171,10 +140,9 @@ class InsightService:
             )
 
             if getattr(resp, "data", None):
-                print(f"[Insights] Stored insights OK user={user_id}")
                 return True
 
-            print(f"[Insights] Store returned empty data user={user_id}")
+            print(f"[Insights] Store returned empty data for user {user_id}")
             return False
 
         except Exception as e:

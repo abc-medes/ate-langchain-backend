@@ -230,6 +230,7 @@ class LLMService:
                 
                 if success:
                     print(f"Successfully initialized and stored body state for user {user_id}")
+                    asyncio.create_task(self.llm_generate_insights(user_id, initial_body_state_json["baseline_state"], raw_health_metrics_from_db))
                     return initial_body_state_json
                 else:
                     print(f"Error: Failed to store initial body state for user {user_id}")
@@ -308,6 +309,7 @@ class LLMService:
                         )
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
+                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
@@ -322,10 +324,12 @@ class LLMService:
                         )
                 elif type == "SYMPTOM_REPORT":
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
-                    await self.analyse_symptom(new_body_state_json, request.message)
+                    await self.llm_analyse_symptom(new_body_state_json, request.message)
+                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "ENVIRONMENTAL_CONTEXT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
+                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "AMBIGUOUS_INPUT":
                     pass

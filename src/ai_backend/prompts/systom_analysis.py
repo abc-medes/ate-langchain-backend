@@ -28,13 +28,13 @@ User Symptom / Event Description:
 4. If you need more information to be confident, set "needs_follow_up" to true and ask ONE concise follow-up question.
 
 ────────────────────── Output  (STRICT JSON) ──────────────────────
-{
+{{
   "analysis": [
-    {
+    {{
       "organ": "<Brain | Heart | …>",
-      "relevant_metrics": { "<metric>": <value>, … },
+      "relevant_metrics": {{ "<metric>": <value>, … }},
       "explanation": "<short text>"
-    },
+    }},
     …
   ],
   "lifestyle_factors": [
@@ -48,7 +48,7 @@ User Symptom / Event Description:
   ],
   "needs_follow_up": false,
   "follow_up_question": ""
-}
+}}
 """
 
 SYMPTOM_ANALYSIS_PROMPT_TEMPLATE = PromptTemplate(
