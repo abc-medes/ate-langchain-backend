@@ -40,17 +40,18 @@ from ai_backend.models.response_model import (
 
 
 class LLMService:
-    def __init__(self, body_simulator_service, chat_service, profile_service, setting_service, insights_service):
+    def __init__(self, body_simulator_service, chat_service, profile_service, setting_service, insights_service, food_recommend_service):
 
         self.body_simulator_service = body_simulator_service
         self.chat_service = chat_service
         self.profile_service = profile_service
         self.setting_service = setting_service
         self.insights_service = insights_service
+        self.food_recommend_service = food_recommend_service
         
-        self.fast_llm = ChatOpenAI(model_name="gpt-4.1-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
-        self.streaming_llm = ChatOpenAI(model_name="gpt-5", api_key=OPENAI_API_KEY, streaming=True)
-        self.non_streaming_llm = ChatOpenAI(model_name="gpt-4.1", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
+        self.fast_llm = ChatOpenAI(model_name="gpt-5-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.streaming_llm = ChatOpenAI(model_name="gpt-5-nano", api_key=OPENAI_API_KEY, streaming=True)
+        self.non_streaming_llm = ChatOpenAI(model_name="gpt-5-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
 
         self.memory_chain_output_parser = JsonOutputParser()
         self.memory_chain = LONG_TERM_MEMORY_PARSER_TEMPLATE | self.non_streaming_llm | self.memory_chain_output_parser
@@ -70,7 +71,7 @@ class LLMService:
 
         # ── 🆕  빠르고 저렴한 분류용 LLM + 체인 ----------------------------
         self.classifier_llm = ChatOpenAI(
-            model_name="gpt-4.1-nano", temperature=0.0,
+            model_name="gpt-5-nano", temperature=0.0,
             api_key=OPENAI_API_KEY, streaming=False
         )
         self.classifier_output_parser = JsonOutputParser()
@@ -83,7 +84,7 @@ class LLMService:
 
         # ── 🆕  빠르고 저렴한 분석용 LLM + 체인 ----------------------------------
         self.cheap_llm = ChatOpenAI(
-            model_name="gpt-4.1-nano",
+            model_name="gpt-5-nano",
             temperature=0.2,
             api_key=OPENAI_API_KEY,
             streaming=False,
@@ -310,6 +311,7 @@ class LLMService:
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.food_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
@@ -326,10 +328,13 @@ class LLMService:
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
                     await self.llm_analyse_symptom(new_body_state_json, request.message)
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.food_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
+
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "ENVIRONMENTAL_CONTEXT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.food_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "AMBIGUOUS_INPUT":
                     pass

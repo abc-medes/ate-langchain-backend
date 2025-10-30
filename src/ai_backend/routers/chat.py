@@ -10,6 +10,7 @@ from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_profile_service import BodyProfileService
 from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.chat_service import ChatService
+from ai_backend.services.food_recommend_service import FoodRecommendService
 from ai_backend.services.llm_service import LLMService
 from ai_backend.services.insights_service import InsightService
 from ai_backend.services.setting_service import SettingService
@@ -25,18 +26,18 @@ supabase_client_singleton.postgrest.auth(SUPABASE_PRIVATE_KEY)
 
 try:
     # prod
-    redis_client_singleton = redis.from_url(
-            REDIS_URL,
-            decode_responses=True,
-            health_check_interval=30
-    )
-    # local
-    # redis_client_singleton = redis.Redis(
-    #     host=REDIS_HOST,
-    #     port=int(REDIS_PORT),
-    #     decode_responses=True,      # str in / str out
-    #     health_check_interval=30    # optional
+    # redis_client_singleton = redis.from_url(
+    #         REDIS_URL,
+    #         decode_responses=True,
+    #         health_check_interval=30
     # )
+    # local
+    redis_client_singleton = redis.Redis(
+        host=REDIS_HOST,
+        port=int(REDIS_PORT),
+        decode_responses=True,      # str in / str out
+        health_check_interval=30    # optional
+    )
     redis_client_singleton.ping()
 except Exception as e:
     print(f"FATAL: Could not initialize redis client. {e}")
@@ -65,17 +66,22 @@ def get_setting_service() -> SettingService:
 def get_insight_service() -> InsightService:
     return insight_service_singleton
 
+def get_food_recommend_service() -> FoodRecommendService:
+    return food_recommend_service_singleton
+
 body_simulator_service_singleton = BodySimulatorService(db_client=supabase_client_singleton, redis_cli=redis_client_singleton)
 profile_service_singleton = BodyProfileService(db_client=supabase_client_singleton)
 chat_service_singleton = ChatService(db_client=supabase_client_singleton)
 setting_service_singleton = SettingService(db_client=supabase_client_singleton)
 insight_service_singleton = InsightService(db_client=supabase_client_singleton)
+food_recommend_service_singleton = FoodRecommendService(db_client=supabase_client_singleton)
 llm_service_singleton = LLMService(
     body_simulator_service=body_simulator_service_singleton,
     chat_service=chat_service_singleton,
     profile_service=profile_service_singleton,
     setting_service=setting_service_singleton,
-    insights_service=insight_service_singleton
+    insights_service=insight_service_singleton,
+    food_recommend_service=food_recommend_service_singleton
 )
 
 
