@@ -40,7 +40,6 @@ async def body_state_stream(
     try:
         while True:
             iteration += 1
-            print(f"🔄 Iteration {iteration} - starting...")
             
             try:
                 redis_snapshot = get_snapshot(redis_cli, user_id)

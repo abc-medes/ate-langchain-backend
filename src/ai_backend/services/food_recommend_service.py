@@ -24,8 +24,7 @@ class FoodRecommendService:
         self.db_client = db_client
 
         self.non_streaming_llm = ChatOpenAI(
-            model_name="gpt-5",
-            temperature=0.5,
+            model_name="gpt-5-nano",
             api_key=OPENAI_API_KEY,
             streaming=False,
         )

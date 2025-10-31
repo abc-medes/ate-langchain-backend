@@ -49,9 +49,9 @@ class LLMService:
         self.insights_service = insights_service
         self.food_recommend_service = food_recommend_service
         
-        self.fast_llm = ChatOpenAI(model_name="gpt-5-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=True)
+        self.fast_llm = ChatOpenAI(model_name="gpt-5-nano", api_key=OPENAI_API_KEY, streaming=True)
         self.streaming_llm = ChatOpenAI(model_name="gpt-5-nano", api_key=OPENAI_API_KEY, streaming=True)
-        self.non_streaming_llm = ChatOpenAI(model_name="gpt-5-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
+        self.non_streaming_llm = ChatOpenAI(model_name="gpt-5-nano", api_key=OPENAI_API_KEY, streaming=False)
 
         self.memory_chain_output_parser = JsonOutputParser()
         self.memory_chain = LONG_TERM_MEMORY_PARSER_TEMPLATE | self.non_streaming_llm | self.memory_chain_output_parser
@@ -71,7 +71,7 @@ class LLMService:
 
         # ── 🆕  빠르고 저렴한 분류용 LLM + 체인 ----------------------------
         self.classifier_llm = ChatOpenAI(
-            model_name="gpt-5-nano", temperature=0.0,
+            model_name="gpt-5-nano",
             api_key=OPENAI_API_KEY, streaming=False
         )
         self.classifier_output_parser = JsonOutputParser()
@@ -85,7 +85,6 @@ class LLMService:
         # ── 🆕  빠르고 저렴한 분석용 LLM + 체인 ----------------------------------
         self.cheap_llm = ChatOpenAI(
             model_name="gpt-5-nano",
-            temperature=0.2,
             api_key=OPENAI_API_KEY,
             streaming=False,
         )

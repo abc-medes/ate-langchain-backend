@@ -21,7 +21,10 @@ class InsightService:
         if db_client is None:
             raise ConnectionError("A valid Supabase client was not provided to InsightService.")
         self.db_client = db_client
-        self.non_streaming_llm = ChatOpenAI(model_name="gpt-5-nano", temperature=0.5, api_key=OPENAI_API_KEY, streaming=False)
+        self.non_streaming_llm = ChatOpenAI(
+            model_name="gpt-5-nano", 
+            api_key=OPENAI_API_KEY, streaming=False,
+        )
       
     
         # -- 🆕  Insights Generator LLM + 체인 ----------------------------------

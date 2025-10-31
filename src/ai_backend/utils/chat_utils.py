@@ -7,7 +7,7 @@ from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from ai_backend.prompts.vector_store import VectorStore
 
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
-llm = ChatOpenAI(model_name="gpt-5-nano", temperature=0.5)
+llm = ChatOpenAI(model_name="gpt-5-nano")
 
 embeddings = OpenAIEmbeddings()
 
