@@ -25,7 +25,15 @@ WHAT TO DO:
    - muscle_mass_kg: 1–2 kg bands
    - body_fat_percent: 2–3% bands
    - waist_cm: 2–3 cm bands
-3) For each question, include a short question_tag (1–2 words, snake_case) that represents the topic (e.g., "weight", "muscle_mass", "body_fat", "waist").
+3) TAGGING RULES (REQUIRED):
+   - Every question MUST include a question_tag (1–2 words, snake_case).
+   - Allowed tags: "weight", "muscle_mass", "body_fat", "waist".
+   - Derive deterministically from metric:
+     * weight_kg → weight
+     * muscle_mass_kg → muscle_mass
+     * body_fat_percent → body_fat
+     * waist_cm → waist
+   - If metric is not in the list, use "weight" only if the question is about weight ranges; otherwise "body_fat", "muscle_mass", or "waist" accordingly. Do NOT invent new tags.
 4) For each option:
    - Provide a stable selection_key (snake_case), e.g., "weight_band_70_75kg".
    - Provide a one-line instant_feedback (localized) for immediate UI confirmation.
@@ -43,10 +51,11 @@ Return STRICT JSON ONLY with this schema. Do not include any extra text or markd
 {{
   "questions": [
     {{
-            "id": "string",                      // stable id, e.g., "q_weight_band", "q_muscle_mass_band"
+      "id": "string",                      // stable id, e.g., "q_weight_band", "q_muscle_mass_band"
       "category": "TRACKING",
       "system": "Brain|Heart|Lungs|Liver|Stomach|Intestines|Kidneys|Endocrine|Nervous",
       "metric": "string",                  // e.g., "weight_kg", "muscle_mass_kg", "body_fat_percent", "waist_cm"
+      "question_tag": "string",            // REQUIRED; one of: "weight" | "muscle_mass" | "body_fat" | "waist"
       "priority": 0.0,                     // 0-1 importance
       "question": "string",                // localized to {{language}}
       "rationale": "string",               // 1 short sentence (localized) why tracking this now helps

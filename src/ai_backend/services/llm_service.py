@@ -6,19 +6,21 @@ import functools
 import redis
 from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
 from ai_backend.models.chat_model import ChatMessage, ChatMessageDTO
+from ai_backend.models.tracking_question_models import TrackingQuestionBatch
 from ai_backend.prompts.ai_settings import AI_SETTINGS_PROMPT_TEMPLATE
 from ai_backend.prompts.chat_divider import CHAT_DIVIDER_PROMPT_TEMPLATE
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
-from ai_backend.prompts.insights_generator import INSIGHT_GENERATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
-from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
 from ai_backend.prompts.main_chat_template import CLASSIFICATION_GUIDES, MAIN_CHAT_PROMPT_TEMPLATE
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
+from ai_backend.prompts.question_generator import TRACKING_QUESTION_GENERATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.settings_or_memory_router import SETTINGS_OR_MEMORY_ROUTER_PROMPT_TEMPLATE
 from ai_backend.prompts.systom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
 from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.redis.event_queue import add_event
+from ai_backend.services.question_catalog_service import QuestionCatalogService
+from ai_backend.services.user_question_binding_service import UserQuestionBindingService
 from ai_backend.utils.chat_utils import ChatUtils
 from ai_backend.config import OPENAI_API_KEY
 from typing import  AsyncIterator, Optional, List, Dict, Any
@@ -40,7 +42,7 @@ from ai_backend.models.response_model import (
 
 
 class LLMService:
-    def __init__(self, body_simulator_service, chat_service, profile_service, setting_service, insights_service, food_recommend_service):
+    def __init__(self, body_simulator_service, chat_service, profile_service, setting_service, insights_service, food_recommend_service, question_catalog_service, user_question_binding_service):
 
         self.body_simulator_service = body_simulator_service
         self.chat_service = chat_service
@@ -48,6 +50,8 @@ class LLMService:
         self.setting_service = setting_service
         self.insights_service = insights_service
         self.food_recommend_service = food_recommend_service
+        self.question_catalog_service = question_catalog_service
+        self.user_question_binding_service = user_question_binding_service
         
         self.fast_llm = ChatOpenAI(model_name="gpt-5-nano", api_key=OPENAI_API_KEY, streaming=True)
         self.streaming_llm = ChatOpenAI(model_name="gpt-5-nano", api_key=OPENAI_API_KEY, streaming=True)
@@ -119,6 +123,14 @@ class LLMService:
             AI_SETTINGS_PROMPT_TEMPLATE
             | self.non_streaming_llm
             | self.ai_settings_output_parser
+        )
+        # ------------------------------------------------------------------
+
+        # -- ��  AI Question Generator LLM + 체인 ---------------------------
+        self.tracking_questions_chain = (
+            TRACKING_QUESTION_GENERATOR_PROMPT_TEMPLATE
+            | self.non_streaming_llm
+            | StrOutputParser()
         )
         # ------------------------------------------------------------------
     
@@ -564,3 +576,110 @@ class LLMService:
         except Exception as e:
             print(f"Error in process_user_settings_or_memory for user {user_id}: {e}")
             return ErrorResponse()
+
+    # in LLMService.generate_and_store_tracking_questions (replace the function body)
+    async def generate_and_store_tracking_questions(
+        self, user_id: str, language: str = "ko", max_questions: str = "5",
+        options_per_question: str = "3", goal_focus: str = "general",
+        tracking_targets: dict | None = None,
+    ) -> list[dict]:
+        try:
+            print("[tracking] start", {"user_id": user_id, "lang": language, "max_q": max_questions})
+            health_metrics = await self.chat_service.get_memorized_data(user_id) or {}
+            body_state_row = await self.body_simulator_service.get_user_body_state(user_id) or {}
+            body_state = (body_state_row or {}).get("body_state") or body_state_row.get("state") or {}
+            payload = {
+                "body_state_json": json.dumps(body_state, ensure_ascii=False),
+                "health_metrics_json": json.dumps(health_metrics, ensure_ascii=False),
+                "tracking_targets": json.dumps(tracking_targets or {}, ensure_ascii=False),
+                "local_timestamp": health_metrics.get("updated_at") or "",
+                "goal_focus": goal_focus,
+                "language": language,
+                "max_questions": max_questions,
+                "options_per_question": options_per_question,
+            }
+            print("[tracking] invoking chain with keys", list(payload.keys()))
+            raw = await self.tracking_questions_chain.ainvoke(payload)
+            print("[tracking] raw len", len(raw) if isinstance(raw, str) else type(raw))
+            try:
+                parsed = json.loads(raw)
+            except Exception as e:
+                print("[tracking] json parse error", str(e), "raw sample:", (raw[:500] if isinstance(raw, str) else raw))
+                return []
+
+            qs = parsed.get("questions", [])
+            print("[tracking] parsed questions", len(qs))
+            if not qs:
+                return []
+
+            batch = TrackingQuestionBatch(**parsed)
+            if not self.question_catalog_service:
+                print("[tracking] no catalog service, returning questions only")
+                return parsed.get("questions", [])
+
+            inserted = await self.question_catalog_service.bulk_create_from_llm(batch)
+            generated_ts = payload["local_timestamp"] or datetime.datetime.now(datetime.timezone.utc).isoformat()
+            try:
+                if self.user_question_binding_service and inserted:
+                    bound = await self.user_question_binding_service.bind_pending_for_user(
+                        user_id=user_id,
+                        questions=inserted,
+                        generated_for_body_state_at=generated_ts,
+                    )
+                    print("[tracking] bound pending", len(bound))
+            except Exception as e:
+                print("[tracking] bind pending error", str(e))
+            return inserted
+        except Exception as e:
+            print("[tracking] fatal error", str(e))
+            return []
+    
+    async def record_tracking_selection_and_reflect(
+        self,
+        user_id: str,
+        question_id: str,
+        question_tag: str,
+        option_id: str,
+        selection_key: str,
+        client_local_timestamp_iso: str | None,
+        session_id: str | None,
+        redis_cli,
+    ) -> dict | None:
+        # fetch canonical question to copy data_capture and option text
+        qrow = await self.question_catalog_service.get_by_id(question_id) if self.question_catalog_service else None
+        opt = None
+        if qrow and qrow.get("options"):
+            for o in qrow["options"]:
+                if o.get("id") == option_id or o.get("selection_key") == selection_key:
+                    opt = o
+                    break
+        data_capture = opt.get("data_capture") if opt else None
+
+        # store user binding
+        if self.user_question_binding_service:
+            await self.user_question_binding_service.record_selection(
+                user_id=user_id,
+                session_id=session_id,
+                question_id=question_id,
+                question_tag=question_tag,
+                option_id=option_id,
+                selection_key=selection_key,
+                data_capture=data_capture,
+                client_local_timestamp_iso=client_local_timestamp_iso,
+            )
+
+        # reflect to body-state (reuse LIVE_EVENT path)
+        event_text = f"user_selected:{selection_key}"
+        request = ChatMessage(
+            session_id=session_id or "tracking",
+            message=event_text,
+            is_user=True,
+            client_local_timestamp_iso=client_local_timestamp_iso or "",
+            chat_offset=0,
+        )
+        return await self.generate_body_simulator_update(
+            user_id=user_id,
+            request=request,
+            redis_cli=redis_cli,
+            classification={"type": "LIVE_EVENT"},
+        )

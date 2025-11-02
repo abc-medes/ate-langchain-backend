@@ -3,6 +3,7 @@
 import asyncio
 
 import redis
+from fastapi import Body
 from supabase import create_client, Client
 from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL, REDIS_URL, REDIS_HOST, REDIS_PORT
 from ai_backend.models.chat_model import ChatMessage
@@ -13,11 +14,13 @@ from ai_backend.services.chat_service import ChatService
 from ai_backend.services.food_recommend_service import FoodRecommendService
 from ai_backend.services.llm_service import LLMService
 from ai_backend.services.insights_service import InsightService
+from ai_backend.services.question_catalog_service import QuestionCatalogService
 from ai_backend.services.setting_service import SettingService
 from fastapi.responses import StreamingResponse
 from fastapi import APIRouter, Depends, HTTPException
 from typing import Optional
 
+from ai_backend.services.user_question_binding_service import UserQuestionBindingService
 from ai_backend.utils.chat_utils import ChatUtils
 
 router = APIRouter()
@@ -75,13 +78,17 @@ chat_service_singleton = ChatService(db_client=supabase_client_singleton)
 setting_service_singleton = SettingService(db_client=supabase_client_singleton)
 insight_service_singleton = InsightService(db_client=supabase_client_singleton)
 food_recommend_service_singleton = FoodRecommendService(db_client=supabase_client_singleton)
+question_catalog_service_singleton = QuestionCatalogService(db_client=supabase_client_singleton)
+user_question_binding_service_singleton = UserQuestionBindingService(db_client=supabase_client_singleton)
 llm_service_singleton = LLMService(
     body_simulator_service=body_simulator_service_singleton,
     chat_service=chat_service_singleton,
     profile_service=profile_service_singleton,
     setting_service=setting_service_singleton,
     insights_service=insight_service_singleton,
-    food_recommend_service=food_recommend_service_singleton
+    food_recommend_service=food_recommend_service_singleton,
+    question_catalog_service=question_catalog_service_singleton,
+    user_question_binding_service=user_question_binding_service_singleton
 )
 
 
@@ -175,10 +182,49 @@ async def process_settings_or_memory(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.post("/tracking/questions")
+async def generate_tracking_questions(
+    language: str = Body("ko"),
+    max_questions: str = Body("2"),
+    options_per_question: str = Body("3"),
+    goal_focus: str = Body("general"),
+    tracking_targets: dict = Body(default={}),
+    user_id: str = Depends(AuthService.verify_token),
+):
+    await AuthService.verify_user_access(user_id)
+    rows = await llm_service_singleton.generate_and_store_tracking_questions(
+        user_id=user_id,
+        language=language,
+        max_questions=max_questions,
+        options_per_question=options_per_question,
+        goal_focus=goal_focus,
+        tracking_targets=tracking_targets,
+    )
+    return {"questions": rows}
 
-@router.post("/generate/rag/food-data")
-async def generate_rag_chat(request: ChatMessage):
-    """Retrieves food data from Supabase or generates and stores new data if missing."""
-    response = LLMService.generate_rag_food_response(request.message)
-    return {"response": response}
+@router.post("/tracking/select")
+async def select_tracking_option(
+    payload: dict = Body(...),
+    user_id: str = Depends(AuthService.verify_token),
+    redis_cli: redis.Redis = Depends(get_redis_client),
+):
+    await AuthService.verify_user_access(user_id)
+    applied = await llm_service_singleton.record_tracking_selection_and_reflect(
+        user_id=user_id,
+        question_id=payload["question_id"],
+        question_tag=payload["question_tag"],
+        option_id=payload["option_id"],
+        selection_key=payload["selection_key"],
+        client_local_timestamp_iso=payload.get("client_local_timestamp_iso"),
+        session_id=payload.get("session_id"),
+        redis_cli=redis_cli,
+    )
+    return {"status": "ok", "applied_body_state": applied}
+
+
+# @router.post("/generate/rag/food-data")
+# async def generate_rag_chat(request: ChatMessage):
+#     """Retrieves food data from Supabase or generates and stores new data if missing."""
+#     response = LLMService.generate_rag_food_response(request.message)
+#     return {"response": response}
 
