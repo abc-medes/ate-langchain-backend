@@ -50,11 +50,12 @@ class UserQuestionBinding(BaseModel):
 
     status: Literal["pending","selected","dismissed"] = "pending"
     generated_for_body_state_at: Optional[str] = None
+    answered_at: Optional[str] = None
 
-class UserSelectionRequest(BaseModel):
-    question_id: str
-    question_tag: str
-    option_id: str
-    selection_key: str
-    session_id: Optional[str] = None
-    client_local_timestamp_iso: Optional[str] = None
+# class UserSelectionRequest(BaseModel):
+#     question_id: str
+#     question_tag: str
+#     option_id: str
+#     selection_key: str
+#     session_id: Optional[str] = None
+#     client_local_timestamp_iso: Optional[str] = None

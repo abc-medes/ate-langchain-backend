@@ -44,3 +44,9 @@ class QuestionCatalogService:
             q = q.eq("language", language)
         res = q.order("created_at", desc=True).limit(limit).execute()
         return res.data or []
+    
+    async def get_many_by_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
+        if not ids:
+            return []
+        res = self.db.table(self.TABLE).select("*").in_("id", ids).execute()
+        return res.data or []

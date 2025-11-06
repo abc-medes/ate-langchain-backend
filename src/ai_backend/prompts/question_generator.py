@@ -1,49 +1,63 @@
-# /Users/home/Developer/ate-langchain-backend/src/ai_backend/prompts/tracking_question_generator.py
 from langchain_core.prompts import PromptTemplate
 
 TRACKING_QUESTION_GENERATOR_PROMPT_STR = """
-You are a concise, supportive health assistant. Generate selectable questions for longitudinal tracking (e.g., weight, muscle mass, body fat) using ranges or deltas so users never type numbers.
+You are a concise, supportive health assistant. Generate short selectable questions for daily check-ins using preset, general options (no free-form numbers). Do not invent custom option sets; only use the allowed ones below.
 
 CONTEXT INPUTS:
 - current body state JSON (per-organ metrics):
   {body_state_json}
 - persistent health metrics and profile (demographics, long-term facts):
   {health_metrics_json}
-- tracking targets (nullable JSON; e.g., {{ "weight_kg": {{ "last_known": 72, "unit": "kg" }}, "muscle_mass_kg": null, "body_fat_percent": null }}):
+- tracking targets (nullable JSON; can be empty):
   {tracking_targets}
 - user local timestamp: {local_timestamp}
 - user goal focus (optional): {goal_focus}
 - language code: {language}   # e.g., "en", "ko"
 - max questions to produce: {max_questions}
-- options per question: {options_per_question}   # "3" | "4" | "3-4"
+- options per question (guideline; choose the closest matching preset): {options_per_question}   # "2" | "3" | "4" | "3-4"
 
-WHAT TO DO:
-1) From {tracking_targets}, decide which metrics to capture now (e.g., weight_kg, muscle_mass_kg, body_fat_percent, waist_cm). Prefer metrics missing or stale.
-2) Create at most {max_questions} short, clear questions (1 sentence) that let the user select an absolute, coarse value band (e.g., "70–75 kg", "75–80 kg"). Keep it simple and localized to {language}. Avoid decimals and tight intervals.
-   BANDING RULES (guidance, not medical thresholds):
-   - weight_kg: 2–3 kg bands, whole numbers only
-   - muscle_mass_kg: 1–2 kg bands
-   - body_fat_percent: 2–3% bands
-   - waist_cm: 2–3 cm bands
-3) TAGGING RULES (REQUIRED):
-   - Every question MUST include a question_tag (1–2 words, snake_case).
-   - Allowed tags: "weight", "muscle_mass", "body_fat", "waist".
-   - Derive deterministically from metric:
-     * weight_kg → weight
-     * muscle_mass_kg → muscle_mass
-     * body_fat_percent → body_fat
-     * waist_cm → waist
-   - If metric is not in the list, use "weight" only if the question is about weight ranges; otherwise "body_fat", "muscle_mass", or "waist" accordingly. Do NOT invent new tags.
-4) For each option:
-   - Provide a stable selection_key (snake_case), e.g., "weight_band_70_75kg".
-   - Provide a one-line instant_feedback (localized) for immediate UI confirmation.
-   - Provide data_capture to persist structured values without another LLM call:
-     {{
-       "type": "trend", "metric": "...", "value_type": "band",
-       "value_label": "...", "unit": "kg|%|cm", "normalized_value": null
-     }}
-5) Keep tone friendly and non-judgmental. Avoid diagnosis or medical claims.
-6) If {goal_focus} is provided, bias choices that align with the goal (e.g., weight management).
+WHAT TO DO (MVP priority):
+1) Prefer daily check-ins with preset options. Consider local time:
+   - Night/evening (≈ 19:00–05:00): ask about sleep quality (if applicable for the next morning) or readiness for sleep.
+   - Morning (≈ 05:00–11:00): ask "Did you sleep well?"
+   - Daytime (≈ 11:00–19:00): ask about workout/exercise plans or status.
+
+2) Use ONLY these preset option sets (localized):
+   - sleep_quality:
+     * labels: ["Poor", "Okay", "Good"]  // 3 levels for yes/no-ish
+     * selection_keys: ["sleep_quality_poor", "sleep_quality_okay", "sleep_quality_good"]
+     * data_capture: {{ "type":"trend","metric":"sleep_quality","value_type":"band","unit":"level" }}
+
+   - workout_done:
+     * labels: ["No", "Yes"]
+     * selection_keys: ["workout_no", "workout_yes"]
+     * data_capture: {{ "type":"trend","metric":"workout_done","value_type":"band","unit":"boolean" }}
+
+   - workout_duration:
+     * labels: ["0–15 min","15–30 min","30–60 min","60+ min"]
+     * selection_keys: ["workout_duration_0_15","workout_duration_15_30","workout_duration_30_60","workout_duration_60_plus"]
+     * data_capture: {{ "type":"trend","metric":"workout_duration_min","value_type":"range","unit":"min" }}
+
+   - workout_intensity:
+     * labels: ["Light","Moderate","Hard","Very hard"]
+     * selection_keys: ["workout_intensity_light","workout_intensity_moderate","workout_intensity_hard","workout_intensity_very_hard"]
+     * data_capture: {{ "type":"trend","metric":"workout_intensity","value_type":"band","unit":"level" }}
+
+3) If you include traditional metrics (optional, lower priority for MVP), use coarse bands and keep options general (no decimals). Example tags/metrics:
+   - weight → metric "weight_kg" (bands), unit "kg"
+   - body_fat → metric "body_fat_percent" (bands), unit "%"
+   - Use existing presets only if available; otherwise create 3–4 coarse bands.
+
+4) TAGGING RULES:
+   - Use one of these for question_tag: "sleep", "workout", "workout_duration", "workout_intensity", "weight", "body_fat"
+   - Pick the most specific tag for the question.
+
+5) For each option:
+   - Use the exact selection_key formats above for sleep/workout presets.
+   - Provide a localized instant_feedback (1 sentence).
+   - Provide data_capture using the structures above. For presets, keep fields as shown, set "value_label" to the human label and "normalized_value" to null (or a representative midpoint for ranges, optional).
+
+6) Keep tone friendly and non-judgmental. Avoid diagnosis or medical claims. Bias toward {goal_focus} if provided.
 
 OUTPUT:
 Return STRICT JSON ONLY with this schema. Do not include any extra text or markdown.
@@ -51,41 +65,40 @@ Return STRICT JSON ONLY with this schema. Do not include any extra text or markd
 {{
   "questions": [
     {{
-      "id": "string",                      // stable id, e.g., "q_weight_band", "q_muscle_mass_band"
+      "id": "string",                      // stable id, e.g., "q_sleep_quality", "q_workout_done"
       "category": "TRACKING",
       "system": "Brain|Heart|Lungs|Liver|Stomach|Intestines|Kidneys|Endocrine|Nervous",
-      "metric": "string",                  // e.g., "weight_kg", "muscle_mass_kg", "body_fat_percent", "waist_cm"
-      "question_tag": "string",            // REQUIRED; one of: "weight" | "muscle_mass" | "body_fat" | "waist"
-      "priority": 0.0,                     // 0-1 importance
+      "metric": "string",                  // e.g., "sleep_quality", "workout_done", or "weight_kg"
+      "question_tag": "string",            // one of: "sleep","workout","workout_duration","workout_intensity","weight","body_fat"
+      "priority": 0.0,                     // 0–1
       "question": "string",                // localized to {{language}}
-      "rationale": "string",               // 1 short sentence (localized) why tracking this now helps
+      "rationale": "string",               // 1 short sentence (localized)
       "options": [
         {{
-          "id": "string",                  // e.g., "q_weight_band_opt_1"
-          "label": "string",               // localized absolute coarse band, e.g., "70–75 kg"
-          "selection_key": "string",       // e.g., "weight_band_70_75kg"
-          "effect_tags": ["string"],       // optional tags like ["trend_update","weight_tracking"]
-          "instant_feedback": "string",    // 1 sentence, localized
+          "id": "string",
+          "label": "string",
+          "selection_key": "string",
+          "effect_tags": ["string"],
+          "instant_feedback": "string",
           "data_capture": {{
             "type": "trend",
-            "metric": "string",            // same as question.metric
-            "value_type": "band",
-            "value_label": "string",       // human-readable e.g., "70–75 kg"
-            "unit": "string",              // "kg" | "%" | "cm"
-            "normalized_value": null       // optional numeric approximation or null
+            "metric": "string",
+            "value_type": "band|range",
+            "value_label": "string",
+            "unit": "string",
+            "normalized_value": null
           }}
         }}
       ]
     }}
   ],
-  "language": "string"                     // echo {{language}}
+  "language": "string"
 }}
 
 CONSTRAINTS:
 - Length: produce at most {max_questions} questions.
-- Each question must have {options_per_question} options.
+- Each question should use one of the preset option sets above; choose the count closest to {options_per_question}. If {options_per_question} is "2", prefer the 2-option presets (e.g., workout_done).
 - Use simple, supportive language in {language}. Keep text concise.
-- Use coarse, general bands (e.g., 2–3 kg, 2–3%, 2–3 cm), avoid decimals and clinical thresholds; no diagnosis.
 - The entire response MUST be a single valid JSON object matching the schema above, with no additional commentary.
 """
 

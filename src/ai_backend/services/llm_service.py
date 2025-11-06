@@ -305,6 +305,7 @@ class LLMService:
                              return None
                     else:
                         return None
+                
                     
                 type = classification.get("type")
                         
@@ -577,14 +578,64 @@ class LLMService:
             print(f"Error in process_user_settings_or_memory for user {user_id}: {e}")
             return ErrorResponse()
 
-    # in LLMService.generate_and_store_tracking_questions (replace the function body)
+    # ------------------------------------------------------------
+    # Tracking Questions
+    # ------------------------------------------------------------
+    # async def get_or_generate_tracking_questions(
+    #     self,
+    #     user_id: str,
+    #     language: str = "ko",
+    #     max_questions: str = "2",
+    #     options_per_question: str = "3",
+    #     goal_focus: str = "general",
+    #     tracking_targets: dict | None = None,
+    #     refresh_window_hours: int = 6,
+    # ) -> List[Dict[str, Any]]:
+    #     """Return pending questions if they’re fresh; otherwise generate new and bind."""
+    #     try:
+    #         now_utc = datetime.datetime.now(datetime.timezone.utc)
+    #         latest_ts_str = await self.user_question_binding_service.latest_pending_generation_ts(user_id) if self.user_question_binding_service else None
+
+    #         is_stale = True
+    #         if latest_ts_str:
+    #             try:
+    #                 latest_dt = datetime.datetime.fromisoformat(latest_ts_str.replace("Z", "+00:00"))
+    #                 is_stale = (now_utc - latest_dt) > datetime.timedelta(hours=refresh_window_hours)
+    #             except Exception:
+    #                 is_stale = True
+
+    #         if is_stale:
+    #             return await self.generate_and_store_tracking_questions(
+    #                 user_id=user_id,
+    #                 language=language,
+    #                 max_questions=max_questions,
+    #                 options_per_question=options_per_question,
+    #                 goal_focus=goal_focus,
+    #                 tracking_targets=tracking_targets,
+    #             )
+
+    #         qids = await self.user_question_binding_service.list_pending_question_ids(user_id) if self.user_question_binding_service else []
+    #         rows = await self.question_catalog_service.get_many_by_ids(qids) if self.question_catalog_service else []
+    #         return rows
+    #     except Exception as e:
+    #         print("[tracking] get_or_generate error", str(e))
+    #         return await self.generate_and_store_tracking_questions(
+    #             user_id=user_id,
+    #             language=language,
+    #             max_questions=max_questions,
+    #             options_per_question=options_per_question,
+    #             goal_focus=goal_focus,
+    #             tracking_targets=tracking_targets,
+    #         )
+
+
+
     async def generate_and_store_tracking_questions(
         self, user_id: str, language: str = "ko", max_questions: str = "5",
         options_per_question: str = "3", goal_focus: str = "general",
         tracking_targets: dict | None = None,
     ) -> list[dict]:
         try:
-            print("[tracking] start", {"user_id": user_id, "lang": language, "max_q": max_questions})
             health_metrics = await self.chat_service.get_memorized_data(user_id) or {}
             body_state_row = await self.body_simulator_service.get_user_body_state(user_id) or {}
             body_state = (body_state_row or {}).get("body_state") or body_state_row.get("state") or {}
@@ -598,23 +649,18 @@ class LLMService:
                 "max_questions": max_questions,
                 "options_per_question": options_per_question,
             }
-            print("[tracking] invoking chain with keys", list(payload.keys()))
             raw = await self.tracking_questions_chain.ainvoke(payload)
-            print("[tracking] raw len", len(raw) if isinstance(raw, str) else type(raw))
             try:
                 parsed = json.loads(raw)
             except Exception as e:
-                print("[tracking] json parse error", str(e), "raw sample:", (raw[:500] if isinstance(raw, str) else raw))
                 return []
 
             qs = parsed.get("questions", [])
-            print("[tracking] parsed questions", len(qs))
             if not qs:
                 return []
 
             batch = TrackingQuestionBatch(**parsed)
             if not self.question_catalog_service:
-                print("[tracking] no catalog service, returning questions only")
                 return parsed.get("questions", [])
 
             inserted = await self.question_catalog_service.bulk_create_from_llm(batch)
@@ -626,7 +672,6 @@ class LLMService:
                         questions=inserted,
                         generated_for_body_state_at=generated_ts,
                     )
-                    print("[tracking] bound pending", len(bound))
             except Exception as e:
                 print("[tracking] bind pending error", str(e))
             return inserted
@@ -659,9 +704,8 @@ class LLMService:
         if self.user_question_binding_service:
             await self.user_question_binding_service.record_selection(
                 user_id=user_id,
-                session_id=session_id,
                 question_id=question_id,
-                question_tag=question_tag,
+                session_id=session_id,
                 option_id=option_id,
                 selection_key=selection_key,
                 data_capture=data_capture,
@@ -683,3 +727,4 @@ class LLMService:
             redis_cli=redis_cli,
             classification={"type": "LIVE_EVENT"},
         )
+    # ------------------------------------------------------------

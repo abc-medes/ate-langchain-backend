@@ -1,4 +1,5 @@
 from langchain_core.prompts import PromptTemplate
+# src/ai_backend/prompts/food_product_recommender.py
 
 FOOD_PRODUCT_RECOMMENDER_PROMPT_STR = """
 You are a commerce strategist recommending health-oriented food products the user can purchase online.
@@ -20,9 +21,9 @@ You do NOT invent real product URLs; instead, provide search keywords so a downs
 Return a single JSON object shaped as:
 
 ```json
-{
+{{
   "recommendations": [
-    {
+    {{
       "product_name": "저당 단백질 쉐이크 파우더",
       "category": "supplement",
       "priority": 2,
@@ -33,14 +34,14 @@ Return a single JSON object shaped as:
       "affiliate_url": null,
       "why_it_helps": "혈당 변동성(32)과 근육 피로 지표(68)을 고려해 저당 고단백 제품을 추천합니다.",
       "additional_notes": "비건 인증 제품을 우선 고려하세요."
-    }
+    }}
   ],
-  "metadata": {
-    "generated_at": "{generated_at_iso8601}",
+  "metadata": {{
+    "generated_at": "ISO8601_TIMESTAMP",
     "reference_metrics": ["blood_glucose", "muscle_fatigue_score"],
     "model_reasoning": "짧은 요약"
-  }
-}
+  }}
+}}
 ```
 
 Constraints:

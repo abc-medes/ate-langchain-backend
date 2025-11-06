@@ -14,27 +14,38 @@ class UserQuestionBindingService:
     async def record_selection(
         self,
         user_id: str,
-        session_id: Optional[str],
         question_id: str,
-        question_tag: str,
+        *,
+        session_id: Optional[str],
         option_id: str,
         selection_key: str,
         data_capture: Optional[Dict[str, Any]],
         client_local_timestamp_iso: Optional[str],
     ) -> Optional[Dict[str, Any]]:
-        row = {
-            "user_id": user_id,
-            "session_id": session_id,
-            "question_id": question_id,
-            "question_tag": question_tag,
+        """Update the existing pending binding to selected with the chosen option and time."""
+        payload = {
             "option_id": option_id,
             "selection_key": selection_key,
             "data_capture": data_capture,
             "client_local_timestamp": client_local_timestamp_iso,
             "status": "selected",
+            "answered_at": datetime.now(timezone.utc).isoformat(),
         }
-        res = self.db.table(self.TABLE).insert(row).execute()
-        return res.data[0] if res and res.data else None
+
+        q = (
+            self.db.table(self.TABLE)
+            .update(payload)
+            .eq("user_id", user_id)
+            .eq("question_id", question_id)
+            .eq("status", "pending")
+        )
+        if session_id is None:
+            q = q.is_("session_id", None)
+        else:
+            q = q.eq("session_id", session_id)
+
+        res = q.execute()
+        return res.data[0] if res and getattr(res, "data", None) else None
 
     async def bind_pending_for_user(
         self,
@@ -58,6 +69,31 @@ class UserQuestionBindingService:
                 "status": "pending",
                 "generated_for_body_state_at": ts,
             })
-        # best-effort insert; duplicates blocked by unique index
-        res = self.db.table(self.TABLE).insert(rows).execute()
+        res = self.db.table(self.TABLE).upsert(rows).execute()
         return res.data or []
+
+    async def latest_pending_generation_ts(self, user_id: str) -> Optional[str]:
+        res = (
+            self.db.table(self.TABLE)
+            .select("generated_for_body_state_at")
+            .eq("user_id", user_id)
+            .eq("status", "pending")
+            .order("generated_for_body_state_at", desc=True)
+            .limit(1)
+            .maybe_single()
+            .execute()
+        )
+        return (res.data or {}).get("generated_for_body_state_at") if res and getattr(res, "data", None) else None
+
+    async def list_pending_question_ids(self, user_id: str, limit: int = 20) -> List[str]:
+        res = (
+            self.db.table(self.TABLE)
+            .select("question_id")
+            .eq("user_id", user_id)
+            .eq("status", "pending")
+            .order("generated_for_body_state_at", desc=True)
+            .limit(limit)
+            .execute()
+        )
+        rows = res.data or []
+        return [r["question_id"] for r in rows if r.get("question_id")]

@@ -182,8 +182,8 @@ async def process_settings_or_memory(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/tracking/questions")
-async def generate_tracking_questions(
+@router.post("/create/tracking-questions")
+async def create_tracking_questions(
     language: str = Body("ko"),
     max_questions: str = Body("2"),
     options_per_question: str = Body("3"),
@@ -200,15 +200,17 @@ async def generate_tracking_questions(
         goal_focus=goal_focus,
         tracking_targets=tracking_targets,
     )
-    return {"questions": rows}
+    return rows
 
-@router.post("/tracking/select")
+@router.post("/select/tracking-option")
 async def select_tracking_option(
     payload: dict = Body(...),
     user_id: str = Depends(AuthService.verify_token),
     redis_cli: redis.Redis = Depends(get_redis_client),
 ):
     await AuthService.verify_user_access(user_id)
+
+    applied = None
     applied = await llm_service_singleton.record_tracking_selection_and_reflect(
         user_id=user_id,
         question_id=payload["question_id"],
