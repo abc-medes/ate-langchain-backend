@@ -112,7 +112,15 @@ async def generate_health_chat(
             classification=classification,
         )
 
-        # 3️⃣  바디-시뮬레이터 업데이트 (백그라운드)
+        asyncio.create_task(
+            llm_service_singleton.process_input_for_questions(
+                user_id=user_id,
+                user_input=request.message,
+                local_timestamp_str=request.client_local_timestamp_iso,
+                session_id=request.session_id,
+            )
+        )
+
         asyncio.create_task(
             llm_service_singleton.generate_body_simulator_update(
                 user_id=user_id,

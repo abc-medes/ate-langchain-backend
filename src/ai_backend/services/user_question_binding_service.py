@@ -52,16 +52,37 @@ class UserQuestionBindingService:
         user_id: str,
         questions: List[Dict[str, Any]],
         generated_for_body_state_at: Optional[str] = None,
+        session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """Create pending bindings for newly generated canonical questions."""
         if not questions:
             return []
         ts = generated_for_body_state_at or datetime.now(timezone.utc).isoformat()
-        rows = []
+
+        # Avoid duplicate unique constraint violations by skipping bindings
+        # that already exist as pending for this user and question.
+        question_ids: List[str] = [q["id"] for q in questions if q.get("id")]
+        existing_pending: List[str] = []
+        if question_ids:
+            existing_res = (
+                self.db.table(self.TABLE)
+                .select("question_id")
+                .eq("user_id", user_id)
+                .eq("status", "pending")
+                .in_("question_id", question_ids)
+                .execute()
+            )
+            existing_rows = existing_res.data or []
+            existing_pending = [r.get("question_id") for r in existing_rows if r.get("question_id")]
+
+        rows_to_insert: List[Dict[str, Any]] = []
         for q in questions:
-            rows.append({
+            qid = q.get("id")
+            if not qid or qid in existing_pending:
+                continue
+            rows_to_insert.append({
                 "user_id": user_id,
-                "question_id": q["id"],
+                "session_id": session_id,
+                "question_id": qid,
                 "question_tag": q.get("question_tag", "general"),
                 "system": q.get("system"),
                 "metric": q.get("metric"),
@@ -69,7 +90,12 @@ class UserQuestionBindingService:
                 "status": "pending",
                 "generated_for_body_state_at": ts,
             })
-        res = self.db.table(self.TABLE).upsert(rows).execute()
+
+        if not rows_to_insert:
+            return []
+
+        # Use insert (not upsert) since we filtered duplicates above
+        res = self.db.table(self.TABLE).insert(rows_to_insert).execute()
         return res.data or []
 
     async def latest_pending_generation_ts(self, user_id: str) -> Optional[str]:

@@ -15,6 +15,7 @@ from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_T
 from ai_backend.prompts.main_chat_template import CLASSIFICATION_GUIDES, MAIN_CHAT_PROMPT_TEMPLATE
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.question_generator import TRACKING_QUESTION_GENERATOR_PROMPT_TEMPLATE
+from ai_backend.prompts.question_tagifier import QUESTION_TAGIFIER_PROMPT_TEMPLATE
 from ai_backend.prompts.settings_or_memory_router import SETTINGS_OR_MEMORY_ROUTER_PROMPT_TEMPLATE
 from ai_backend.prompts.systom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
 from ai_backend.redis.snapshot import get_snapshot, set_snapshot
@@ -131,6 +132,13 @@ class LLMService:
             TRACKING_QUESTION_GENERATOR_PROMPT_TEMPLATE
             | self.non_streaming_llm
             | StrOutputParser()
+        )
+
+        self.tagifier_output_parser = JsonOutputParser()
+        self.question_tagifier_chain = (
+            QUESTION_TAGIFIER_PROMPT_TEMPLATE
+            | self.classifier_llm
+            | self.tagifier_output_parser
         )
         # ------------------------------------------------------------------
     
@@ -581,59 +589,11 @@ class LLMService:
     # ------------------------------------------------------------
     # Tracking Questions
     # ------------------------------------------------------------
-    # async def get_or_generate_tracking_questions(
-    #     self,
-    #     user_id: str,
-    #     language: str = "ko",
-    #     max_questions: str = "2",
-    #     options_per_question: str = "3",
-    #     goal_focus: str = "general",
-    #     tracking_targets: dict | None = None,
-    #     refresh_window_hours: int = 6,
-    # ) -> List[Dict[str, Any]]:
-    #     """Return pending questions if they’re fresh; otherwise generate new and bind."""
-    #     try:
-    #         now_utc = datetime.datetime.now(datetime.timezone.utc)
-    #         latest_ts_str = await self.user_question_binding_service.latest_pending_generation_ts(user_id) if self.user_question_binding_service else None
-
-    #         is_stale = True
-    #         if latest_ts_str:
-    #             try:
-    #                 latest_dt = datetime.datetime.fromisoformat(latest_ts_str.replace("Z", "+00:00"))
-    #                 is_stale = (now_utc - latest_dt) > datetime.timedelta(hours=refresh_window_hours)
-    #             except Exception:
-    #                 is_stale = True
-
-    #         if is_stale:
-    #             return await self.generate_and_store_tracking_questions(
-    #                 user_id=user_id,
-    #                 language=language,
-    #                 max_questions=max_questions,
-    #                 options_per_question=options_per_question,
-    #                 goal_focus=goal_focus,
-    #                 tracking_targets=tracking_targets,
-    #             )
-
-    #         qids = await self.user_question_binding_service.list_pending_question_ids(user_id) if self.user_question_binding_service else []
-    #         rows = await self.question_catalog_service.get_many_by_ids(qids) if self.question_catalog_service else []
-    #         return rows
-    #     except Exception as e:
-    #         print("[tracking] get_or_generate error", str(e))
-    #         return await self.generate_and_store_tracking_questions(
-    #             user_id=user_id,
-    #             language=language,
-    #             max_questions=max_questions,
-    #             options_per_question=options_per_question,
-    #             goal_focus=goal_focus,
-    #             tracking_targets=tracking_targets,
-    #         )
-
-
-
     async def generate_and_store_tracking_questions(
         self, user_id: str, language: str = "ko", max_questions: str = "5",
         options_per_question: str = "3", goal_focus: str = "general",
         tracking_targets: dict | None = None,
+        session_id: str | None = None,  
     ) -> list[dict]:
         try:
             health_metrics = await self.chat_service.get_memorized_data(user_id) or {}
@@ -664,13 +624,15 @@ class LLMService:
                 return parsed.get("questions", [])
 
             inserted = await self.question_catalog_service.bulk_create_from_llm(batch)
+            print(f"[questions] inserted: {inserted}")
             generated_ts = payload["local_timestamp"] or datetime.datetime.now(datetime.timezone.utc).isoformat()
             try:
                 if self.user_question_binding_service and inserted:
-                    bound = await self.user_question_binding_service.bind_pending_for_user(
+                    await self.user_question_binding_service.bind_pending_for_user(
                         user_id=user_id,
                         questions=inserted,
                         generated_for_body_state_at=generated_ts,
+                        session_id=session_id,
                     )
             except Exception as e:
                 print("[tracking] bind pending error", str(e))
@@ -700,7 +662,6 @@ class LLMService:
                     break
         data_capture = opt.get("data_capture") if opt else None
 
-        # store user binding
         if self.user_question_binding_service:
             await self.user_question_binding_service.record_selection(
                 user_id=user_id,
@@ -727,4 +688,143 @@ class LLMService:
             redis_cli=redis_cli,
             classification={"type": "LIVE_EVENT"},
         )
+
+    async def _infer_question_tag_from_db(
+        self,
+        text: str,
+        language: str = "ko",
+    ) -> str | None:
+        if not text or not self.question_catalog_service:
+            return None
+        t = text.lower()
+        try:
+            tags = await self.question_catalog_service.list_recent_tags(language=language, limit=200)
+        except Exception as e:
+            print(f"[questions] list_recent_tags error: {e}")
+            return None
+        if not tags:
+            return None
+
+        tokens = [w for w in t.replace("\n", " ").split() if w]
+        token_set = set(tokens)
+
+        for tag in tags:
+            lt = tag.lower()
+            if lt in token_set:
+                return tag
+
+        contained = [tag for tag in tags if tag and tag.lower() in t]
+        if contained:
+            return max(contained, key=lambda s: len(s))
+
+        best_tag = None
+        best_score = 0.0
+        for tag in tags:
+            lt = tag.lower()
+            lt_tokens = set(lt.split())
+            inter = len(lt_tokens & token_set)
+            denom = max(1, len(lt_tokens))
+            score = inter / denom
+            if score > best_score:
+                best_score = score
+                best_tag = tag
+        return best_tag if best_score >= 0.34 else None
+
+    async def llm_generate_question_tag(self, user_input: str) -> str | None:
+        try:
+            res = await self.question_tagifier_chain.ainvoke({"user_input": user_input})
+            if isinstance(res, dict):
+                tag = (res or {}).get("question_tag")
+                if isinstance(tag, str) and tag.strip():
+                    return tag.strip()
+        except Exception as e:
+            print(f"[questions] tagifier error: {e}")
+        return None
+
+    async def get_or_generate_tracking_by_tag(
+        self,
+        user_id: str,
+        question_tag: str,
+        *,
+        language: str = "ko",
+        max_questions: str = "2",
+        options_per_question: str = "3",
+        goal_focus: str = "general",
+        tracking_targets: dict | None = None,
+        session_id: str | None = None,
+    ) -> list[dict]:
+        try:
+            limit = int(max_questions) if isinstance(max_questions, str) else max_questions
+        except Exception:
+            limit = 2
+
+        existing = await self.question_catalog_service.list_by_tag(
+            question_tag=question_tag, language=language, limit=limit
+        ) if self.question_catalog_service else []
+
+        if existing:
+            if self.user_question_binding_service:
+                await self.user_question_binding_service.bind_pending_for_user(
+                    user_id=user_id,
+                    questions=existing,
+                    session_id=session_id,
+                )
+            return existing[:limit]
+
+        return await self.generate_and_store_tracking_questions(
+            user_id=user_id,
+            language=language,
+            max_questions=str(limit),
+            options_per_question=options_per_question,
+            goal_focus=goal_focus,
+            tracking_targets=tracking_targets,
+            session_id=session_id,
+    )
+
+    async def process_input_for_questions(
+        self,
+        user_id: str,
+        user_input: str,
+        local_timestamp_str: str | None = None,
+        *,
+        language: str = "ko",
+        max_questions: str = "2",
+        options_per_question: str = "3",
+        goal_focus: str = "general",
+        session_id: str | None = None,
+    ) -> list[dict]:
+        try:
+            tag = await self._infer_question_tag_from_db(user_input, language=language)
+            if not tag:
+                tag = await self.llm_generate_question_tag(user_input)
+
+            if tag:
+                found = await self.get_or_generate_tracking_by_tag(
+                    user_id=user_id,
+                    question_tag=tag,
+                    language=language,
+                    max_questions=max_questions,
+                    options_per_question=options_per_question,
+                    goal_focus=goal_focus,
+                    tracking_targets=None,
+                    session_id=session_id,
+                )
+                if found:
+                    print(f"[questions] found questions: {found}")
+                    return found
+            
+            print(f"[questions] found no questions, generating new ones")
+
+            return await self.generate_and_store_tracking_questions(
+                user_id=user_id,
+                language=language,
+                max_questions=max_questions,
+                options_per_question=options_per_question,
+                goal_focus=goal_focus,
+                tracking_targets={},
+                session_id=session_id,
+            )
+        except Exception as e:
+            print(f"[questions] process_input_for_questions error: {e}")
+            return []
     # ------------------------------------------------------------

@@ -44,6 +44,21 @@ class QuestionCatalogService:
             q = q.eq("language", language)
         res = q.order("created_at", desc=True).limit(limit).execute()
         return res.data or []
+
+    async def list_recent_tags(self, language: Optional[str] = None, limit: int = 200) -> List[str]:
+        q = self.db.table(self.TABLE).select("question_tag,created_at")
+        if language:
+            q = q.eq("language", language)
+        res = q.order("created_at", desc=True).limit(limit).execute()
+        rows = res.data or []
+        seen = set()
+        tags: List[str] = []
+        for r in rows:
+            tag = (r.get("question_tag") or "").strip()
+            if tag and tag not in seen:
+                seen.add(tag)
+                tags.append(tag)
+        return tags
     
     async def get_many_by_ids(self, ids: List[str]) -> List[Dict[str, Any]]:
         if not ids:

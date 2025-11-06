@@ -49,8 +49,8 @@ WHAT TO DO (MVP priority):
    - Use existing presets only if available; otherwise create 3–4 coarse bands.
 
 4) TAGGING RULES:
-   - Use one of these for question_tag: "sleep", "workout", "workout_duration", "workout_intensity", "weight", "body_fat"
-   - Pick the most specific tag for the question.
+   - Otherwise, use one of: "sleep", "workout", "workout_duration", "workout_intensity", "weight", "body_fat".
+   - Tags must be 1–2 words, lowercase, snake_case.
 
 5) For each option:
    - Use the exact selection_key formats above for sleep/workout presets.
