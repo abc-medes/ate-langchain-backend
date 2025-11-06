@@ -452,29 +452,31 @@ class ChatService:
             return None
     
     def get_retrieval_context(self, user_id: str, query: str, k: int = 5) -> List[Document]:
-        """
-        Uses vector similarity to fetch top context chunks for a user.
-        """
-        query_vector = embeddings.embed_query(query)
+        # DEV
+        return []
+        # """
+        # Uses vector similarity to fetch top context chunks for a user.
+        # """
+        # query_vector = embeddings.embed_query(query)
 
-        response = self.supabase_client.rpc("match_vectors_filtered", {
-            "query_embedding": query_vector,
-            "match_count": k,
-            "filter_user_id": user_id
-        }).execute()
+        # response = self.supabase_client.rpc("match_vectors_filtered", {
+        #     "query_embedding": query_vector,
+        #     "match_count": k,
+        #     "filter_user_id": user_id
+        # }).execute()
 
-        if not response or not response.data:
-            return []
+        # if not response or not response.data:
+        #     return []
 
-        return [
-            Document(
-                page_content=item["content"],
-                metadata={
-                    "type": item.get("type"),
-                    "topic": item.get("topic"),
-                    "importance": item.get("importance"),
-                    "similarity": item.get("similarity"),
-                }
-            )
-            for item in response.data
-        ]
+        # return [
+        #     Document(
+        #         page_content=item["content"],
+        #         metadata={
+        #             "type": item.get("type"),
+        #             "topic": item.get("topic"),
+        #             "importance": item.get("importance"),
+        #             "similarity": item.get("similarity"),
+        #         }
+        #     )
+        #     for item in response.data
+        # ]
