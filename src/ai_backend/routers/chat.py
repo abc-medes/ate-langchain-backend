@@ -29,18 +29,18 @@ supabase_client_singleton.postgrest.auth(SUPABASE_PRIVATE_KEY)
 
 try:
     # prod
-    redis_client_singleton = redis.from_url(
-            REDIS_URL,
-            decode_responses=True,
-            health_check_interval=30
-    )
-    # local
-    # redis_client_singleton = redis.Redis(
-    #     host=REDIS_HOST,
-    #     port=int(REDIS_PORT),
-    #     decode_responses=True,      # str in / str out
-    #     health_check_interval=30    # optional
+    # redis_client_singleton = redis.from_url(
+    #         REDIS_URL,
+    #         decode_responses=True,
+    #         health_check_interval=30
     # )
+    # local
+    redis_client_singleton = redis.Redis(
+        host=REDIS_HOST,
+        port=int(REDIS_PORT),
+        decode_responses=True,      # str in / str out
+        health_check_interval=30    # optional
+    )
     redis_client_singleton.ping()
 except Exception as e:
     print(f"FATAL: Could not initialize redis client. {e}")
@@ -112,14 +112,6 @@ async def generate_health_chat(
             classification=classification,
         )
 
-        asyncio.create_task(
-            llm_service_singleton.process_input_for_questions(
-                user_id=user_id,
-                user_input=request.message,
-                local_timestamp_str=request.client_local_timestamp_iso,
-                session_id=request.session_id,
-            )
-        )
 
         asyncio.create_task(
             llm_service_singleton.generate_body_simulator_update(
@@ -196,19 +188,21 @@ async def create_tracking_questions(
     max_questions: str = Body("2"),
     options_per_question: str = Body("3"),
     goal_focus: str = Body("general"),
-    tracking_targets: dict = Body(default={}),
     user_id: str = Depends(AuthService.verify_token),
 ):
     await AuthService.verify_user_access(user_id)
-    rows = await llm_service_singleton.generate_and_store_tracking_questions(
-        user_id=user_id,
-        language=language,
-        max_questions=max_questions,
-        options_per_question=options_per_question,
-        goal_focus=goal_focus,
-        tracking_targets=tracking_targets,
-    )
-    return rows
+    # rows = await llm_service_singleton.get_or_generate_tracking_by_tag(
+    #     user_id=user_id,
+    #     question_tag=question_tag,
+    #     language=language,
+    #     max_questions=max_questions,
+    #     options_per_question=options_per_question,  
+    #     goal_focus=goal_focus,
+    #     session_id=session_id,
+    #     related_text=related_text,
+    #     prefer_existing=prefer_existing,
+    # )
+    return []
 
 @router.post("/select/tracking-option")
 async def select_tracking_option(

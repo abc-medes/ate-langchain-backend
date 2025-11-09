@@ -472,6 +472,34 @@ class LLMService:
                             yield chunk
                             accumulated_final_ai_response += chunk
 
+                ai_text = (accumulated_final_ai_response or "").strip()
+                print(f"QUESTION GENERATOR: DEBUG: AI_TEXT(len={len(ai_text)}): {ai_text[:200]}")
+
+                tag = await self.llm_generate_question_tag(ai_text)
+                print(f"QUESTION GENERATOR: DEBUG: TAG: {tag}")
+
+                if tag:
+                    print(f"QUESTION GENERATOR: START tag={tag} user_id={user_id}")
+
+                    async def _bg_generate_questions():
+                        try:
+                            questions = await self.get_or_generate_tracking_by_tag(
+                                user_id=user_id,
+                                question_tag=tag,
+                                language="ko",
+                                max_questions="2",
+                                options_per_question="3",
+                                goal_focus=tag,
+                                session_id=request.session_id,
+                                related_text=ai_text,
+                                prefer_existing=False,
+                            )
+                            print(f"QUESTION GENERATOR: DONE tag={tag} count={len(questions or [])}")
+                        except Exception as e:
+                            print(f"QUESTION GENERATOR: ERROR tag={tag} {e}")
+
+                    asyncio.create_task(_bg_generate_questions())
+
                 user_message_dto = ChatMessageDTO(
                     user_id=user_id,
                     session_id=request.session_id,
@@ -590,24 +618,42 @@ class LLMService:
     # Tracking Questions
     # ------------------------------------------------------------
     async def generate_and_store_tracking_questions(
-        self, user_id: str, language: str = "ko", max_questions: str = "5",
-        options_per_question: str = "3", goal_focus: str = "general",
-        tracking_targets: dict | None = None,
-        session_id: str | None = None,  
+        self,
+        user_id: str,
+        language: str = "ko",
+        max_questions: str = "5",
+        options_per_question: str = "3",
+        goal_focus: str = "general",
+        session_id: str | None = None,
+        question_tag: str | None = None,      
+        related_text: str | None = None,       
     ) -> list[dict]:
         try:
             health_metrics = await self.chat_service.get_memorized_data(user_id) or {}
             body_state_row = await self.body_simulator_service.get_user_body_state(user_id) or {}
             body_state = (body_state_row or {}).get("body_state") or body_state_row.get("state") or {}
+            effective_tag = None
+            if question_tag and question_tag.strip():
+                effective_tag = question_tag.strip()
+            elif goal_focus and goal_focus.strip() and goal_focus.strip().lower() != "general":
+                effective_tag = goal_focus.strip()
+            else:
+                try:
+                    effective_tag = await self.llm_generate_question_tag((related_text or "").strip())
+                except Exception as _:
+                    effective_tag = None
+
+            print(f"QUESTION GENERATOR: DEBUG: Effective tag: {effective_tag}")
+
             payload = {
                 "body_state_json": json.dumps(body_state, ensure_ascii=False),
                 "health_metrics_json": json.dumps(health_metrics, ensure_ascii=False),
-                "tracking_targets": json.dumps(tracking_targets or {}, ensure_ascii=False),
                 "local_timestamp": health_metrics.get("updated_at") or "",
-                "goal_focus": goal_focus,
                 "language": language,
                 "max_questions": max_questions,
                 "options_per_question": options_per_question,
+                "question_tag": (effective_tag or "general"),
+                "related_text": (related_text or ""),
             }
             raw = await self.tracking_questions_chain.ainvoke(payload)
             try:
@@ -750,17 +796,20 @@ class LLMService:
         max_questions: str = "2",
         options_per_question: str = "3",
         goal_focus: str = "general",
-        tracking_targets: dict | None = None,
         session_id: str | None = None,
+        related_text: str | None = None,   
+        prefer_existing: bool = True,    
     ) -> list[dict]:
         try:
             limit = int(max_questions) if isinstance(max_questions, str) else max_questions
         except Exception:
             limit = 2
 
-        existing = await self.question_catalog_service.list_by_tag(
-            question_tag=question_tag, language=language, limit=limit
-        ) if self.question_catalog_service else []
+        existing = []
+        if prefer_existing and self.question_catalog_service:
+            existing = await self.question_catalog_service.list_by_tag(
+                question_tag=question_tag, language=language, limit=limit
+            ) or []
 
         if existing:
             if self.user_question_binding_service:
@@ -776,55 +825,10 @@ class LLMService:
             language=language,
             max_questions=str(limit),
             options_per_question=options_per_question,
-            goal_focus=goal_focus,
-            tracking_targets=tracking_targets,
+            goal_focus=question_tag or goal_focus,  
             session_id=session_id,
-    )
-
-    async def process_input_for_questions(
-        self,
-        user_id: str,
-        user_input: str,
-        local_timestamp_str: str | None = None,
-        *,
-        language: str = "ko",
-        max_questions: str = "2",
-        options_per_question: str = "3",
-        goal_focus: str = "general",
-        session_id: str | None = None,
-    ) -> list[dict]:
-        try:
-            tag = await self._infer_question_tag_from_db(user_input, language=language)
-            if not tag:
-                tag = await self.llm_generate_question_tag(user_input)
-
-            if tag:
-                found = await self.get_or_generate_tracking_by_tag(
-                    user_id=user_id,
-                    question_tag=tag,
-                    language=language,
-                    max_questions=max_questions,
-                    options_per_question=options_per_question,
-                    goal_focus=goal_focus,
-                    tracking_targets=None,
-                    session_id=session_id,
-                )
-                if found:
-                    print(f"[questions] found questions: {found}")
-                    return found
-            
-            print(f"[questions] found no questions, generating new ones")
-
-            return await self.generate_and_store_tracking_questions(
-                user_id=user_id,
-                language=language,
-                max_questions=max_questions,
-                options_per_question=options_per_question,
-                goal_focus=goal_focus,
-                tracking_targets={},
-                session_id=session_id,
-            )
-        except Exception as e:
-            print(f"[questions] process_input_for_questions error: {e}")
-            return []
+            question_tag=question_tag,             
+            related_text=(related_text or ""),     
+              
+        )
     # ------------------------------------------------------------

@@ -35,7 +35,7 @@ def start():
     """Entry point for Poetry script to launch the Uvicorn server."""
     # Use environment variable for port (Railway provides this)
     port = int(os.environ.get("PORT", 8080))
-    uvicorn.run("ai_backend.main:app", host="0.0.0.0", port=port, reload=False)
+    uvicorn.run("ai_backend.main:app", host="0.0.0.0", port=port, reload=True)
 
 # For production deployment
 if __name__ == "__main__":
