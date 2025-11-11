@@ -473,32 +473,26 @@ class LLMService:
                             accumulated_final_ai_response += chunk
 
                 ai_text = (accumulated_final_ai_response or "").strip()
-                print(f"QUESTION GENERATOR: DEBUG: AI_TEXT(len={len(ai_text)}): {ai_text[:200]}")
+                print(f"QUESTION GENERATOR: DEBUG: AI_TEXT(len={len(ai_text)}): {ai_text}")
 
                 tag = await self.llm_generate_question_tag(ai_text)
                 print(f"QUESTION GENERATOR: DEBUG: TAG: {tag}")
 
                 if tag:
-                    print(f"QUESTION GENERATOR: START tag={tag} user_id={user_id}")
+                    questions = await self.get_or_generate_tracking_by_tag(
+                        user_id=user_id,
+                        question_tag=tag,         
+                        language="ko",
+                        max_questions="2",
+                        options_per_question="3",
+                        goal_focus=tag,
+                        session_id=request.session_id,
+                        related_text=ai_text,
+                        prefer_existing=False,
+                    )
+                    print(f"QUESTION GENERATOR: DONE tag={tag} count={len(questions or [])}")
 
-                    async def _bg_generate_questions():
-                        try:
-                            questions = await self.get_or_generate_tracking_by_tag(
-                                user_id=user_id,
-                                question_tag=tag,
-                                language="ko",
-                                max_questions="2",
-                                options_per_question="3",
-                                goal_focus=tag,
-                                session_id=request.session_id,
-                                related_text=ai_text,
-                                prefer_existing=False,
-                            )
-                            print(f"QUESTION GENERATOR: DONE tag={tag} count={len(questions or [])}")
-                        except Exception as e:
-                            print(f"QUESTION GENERATOR: ERROR tag={tag} {e}")
-
-                    asyncio.create_task(_bg_generate_questions())
+                    yield f'\n\n[QUESTION] Generating... {questions}\n'
 
                 user_message_dto = ChatMessageDTO(
                     user_id=user_id,

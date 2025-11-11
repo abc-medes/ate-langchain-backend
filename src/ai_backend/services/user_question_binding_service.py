@@ -58,21 +58,18 @@ class UserQuestionBindingService:
             return []
         ts = generated_for_body_state_at or datetime.now(timezone.utc).isoformat()
 
-        # Avoid duplicate unique constraint violations by skipping bindings
-        # that already exist as pending for this user and question.
         question_ids: List[str] = [q["id"] for q in questions if q.get("id")]
         existing_pending: List[str] = []
-        if question_ids:
-            existing_res = (
-                self.db.table(self.TABLE)
-                .select("question_id")
-                .eq("user_id", user_id)
-                .eq("status", "pending")
-                .in_("question_id", question_ids)
-                .execute()
-            )
-            existing_rows = existing_res.data or []
-            existing_pending = [r.get("question_id") for r in existing_rows if r.get("question_id")]
+        existing_res = (
+            self.db.table(self.TABLE)
+            .select("question_id")
+            .eq("user_id", user_id)
+            .eq("status", "pending")
+            .in_("question_id", question_ids)
+            .execute()
+        )
+        existing_rows = existing_res.data or []
+        existing_pending = [r.get("question_id") for r in existing_rows if r.get("question_id")]
 
         rows_to_insert: List[Dict[str, Any]] = []
         for q in questions:
