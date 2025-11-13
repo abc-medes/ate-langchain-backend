@@ -2,8 +2,8 @@ import datetime
 import json
 import asyncio
 import functools
-
 import redis
+
 from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
 from ai_backend.models.chat_model import ChatMessage, ChatMessageDTO
 from ai_backend.models.tracking_question_models import TrackingQuestionBatch
@@ -43,14 +43,14 @@ from ai_backend.models.response_model import (
 
 
 class LLMService:
-    def __init__(self, body_simulator_service, chat_service, profile_service, setting_service, insights_service, food_recommend_service, question_catalog_service, user_question_binding_service):
+    def __init__(self, body_simulator_service, chat_service, profile_service, setting_service, insights_service, product_recommend_service, question_catalog_service, user_question_binding_service):
 
         self.body_simulator_service = body_simulator_service
         self.chat_service = chat_service
         self.profile_service = profile_service
         self.setting_service = setting_service
         self.insights_service = insights_service
-        self.food_recommend_service = food_recommend_service
+        self.product_recommend_service = product_recommend_service
         self.question_catalog_service = question_catalog_service
         self.user_question_binding_service = user_question_binding_service
         
@@ -331,7 +331,7 @@ class LLMService:
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
-                    asyncio.create_task(self.food_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
@@ -348,13 +348,13 @@ class LLMService:
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
                     await self.llm_analyse_symptom(new_body_state_json, request.message)
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
-                    asyncio.create_task(self.food_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
 
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "ENVIRONMENTAL_CONTEXT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
-                    asyncio.create_task(self.food_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "AMBIGUOUS_INPUT":
                     pass
@@ -490,9 +490,9 @@ class LLMService:
                         related_text=ai_text,
                         prefer_existing=False,
                     )
-                    print(f"QUESTION GENERATOR: DONE tag={tag} count={len(questions or [])}")
-
-                    yield f'\n\n[QUESTION] Generating... {questions}\n'
+                    count = len(questions or [])
+                    payload = {"event": "tracking_questions_ready", "tag": tag, "count": count}
+                    yield "\n" + json.dumps(payload) + "\n"
 
                 user_message_dto = ChatMessageDTO(
                     user_id=user_id,
@@ -664,7 +664,6 @@ class LLMService:
                 return parsed.get("questions", [])
 
             inserted = await self.question_catalog_service.bulk_create_from_llm(batch)
-            print(f"[questions] inserted: {inserted}")
             generated_ts = payload["local_timestamp"] or datetime.datetime.now(datetime.timezone.utc).isoformat()
             try:
                 if self.user_question_binding_service and inserted:

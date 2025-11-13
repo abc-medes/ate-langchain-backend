@@ -11,7 +11,7 @@ from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_profile_service import BodyProfileService
 from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.chat_service import ChatService
-from ai_backend.services.food_recommend_service import FoodRecommendService
+from ai_backend.services.product_recommend_service import ProductRecommendService
 from ai_backend.services.llm_service import LLMService
 from ai_backend.services.insights_service import InsightService
 from ai_backend.services.question_catalog_service import QuestionCatalogService
@@ -69,15 +69,15 @@ def get_setting_service() -> SettingService:
 def get_insight_service() -> InsightService:
     return insight_service_singleton
 
-def get_food_recommend_service() -> FoodRecommendService:
-    return food_recommend_service_singleton
+def get_product_recommend_service() -> ProductRecommendService:
+    return product_recommend_service_singleton
 
 body_simulator_service_singleton = BodySimulatorService(db_client=supabase_client_singleton, redis_cli=redis_client_singleton)
 profile_service_singleton = BodyProfileService(db_client=supabase_client_singleton)
 chat_service_singleton = ChatService(db_client=supabase_client_singleton)
 setting_service_singleton = SettingService(db_client=supabase_client_singleton)
 insight_service_singleton = InsightService(db_client=supabase_client_singleton)
-food_recommend_service_singleton = FoodRecommendService(db_client=supabase_client_singleton)
+product_recommend_service_singleton = ProductRecommendService(db_client=supabase_client_singleton)
 question_catalog_service_singleton = QuestionCatalogService(db_client=supabase_client_singleton)
 user_question_binding_service_singleton = UserQuestionBindingService(db_client=supabase_client_singleton)
 llm_service_singleton = LLMService(
@@ -86,7 +86,7 @@ llm_service_singleton = LLMService(
     profile_service=profile_service_singleton,
     setting_service=setting_service_singleton,
     insights_service=insight_service_singleton,
-    food_recommend_service=food_recommend_service_singleton,
+    product_recommend_service=product_recommend_service_singleton,
     question_catalog_service=question_catalog_service_singleton,
     user_question_binding_service=user_question_binding_service_singleton
 )
@@ -226,9 +226,9 @@ async def select_tracking_option(
     return {"status": "ok", "applied_body_state": applied}
 
 
-# @router.post("/generate/rag/food-data")
+# @router.post("/generate/rag/product-data")
 # async def generate_rag_chat(request: ChatMessage):
-#     """Retrieves food data from Supabase or generates and stores new data if missing."""
-#     response = LLMService.generate_rag_food_response(request.message)
+#     """Retrieves product data from Supabase or generates and stores new data if missing."""
+#     response = LLMService.generate_rag_product_response(request.message)
 #     return {"response": response}
 

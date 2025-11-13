@@ -1,8 +1,7 @@
 from langchain_core.prompts import PromptTemplate
-# src/ai_backend/prompts/food_product_recommender.py
 
-FOOD_PRODUCT_RECOMMENDER_PROMPT_STR = """
-You are a commerce strategist recommending health-oriented food products the user can purchase online.
+PRODUCT_RECOMMENDER_PROMPT_STR = """
+You are a commerce strategist recommending health-oriented products the user can purchase online.
 You do NOT invent real product URLs; instead, provide search keywords so a downstream system can attach Coupang Partners links.
 
 ### INPUTS
@@ -12,10 +11,9 @@ You do NOT invent real product URLs; instead, provide search keywords so a downs
 - Previous product picks (JSON): {previous_recommendations_json}
 
 ### OBJECTIVES
-1. Suggest relevant packaged foods, supplements, or kitchen items that support the user's current health needs.
+1. Suggest relevant packaged goods, supplements, or kitchen items that support the user's current health needs.
 2. Explain the physiological benefit for each recommendation using real metrics from the inputs.
 3. Respect allergies, diet type, budget, or cultural preferences provided in the shopping context.
-4. Avoid duplicate picks from previous recommendations unless there is a strong reason to re-emphasize.
 
 ### OUTPUT
 Return a single JSON object shaped as:
@@ -54,12 +52,12 @@ Constraints:
 Respond with JSON only.
 """
 
-FOOD_PRODUCT_RECOMMENDER_PROMPT_TEMPLATE = PromptTemplate(
+PRODUCT_RECOMMENDER_PROMPT_TEMPLATE = PromptTemplate(
     input_variables=[
         "body_state_json",
         "health_metrics_json",
         "shopping_context_json",
         "previous_recommendations_json",
     ],
-    template=FOOD_PRODUCT_RECOMMENDER_PROMPT_STR,
+    template=PRODUCT_RECOMMENDER_PROMPT_STR,
 )

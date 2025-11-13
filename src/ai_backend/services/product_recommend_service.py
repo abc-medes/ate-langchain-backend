@@ -1,5 +1,6 @@
 import asyncio
 import json
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -8,19 +9,23 @@ from langchain_openai import ChatOpenAI
 from supabase import Client
 
 from ai_backend.config import OPENAI_API_KEY
-from ai_backend.prompts.food_product_recommender import FOOD_PRODUCT_RECOMMENDER_PROMPT_TEMPLATE
+from ai_backend.prompts.product_recommender import PRODUCT_RECOMMENDER_PROMPT_TEMPLATE
 
 
-class FoodRecommendService:
+class ProductRecommendService:
     """
-    Generate product-level food recommendations (for affiliate merchandising).
+    Generate product-level recommendations (for affiliate merchandising).
     """
 
-    TABLE_NAME = "food_product_recommendations"
+    TABLE_NAME = "product_recommendations"
+    LINK_TABLE = "product_link_bindings"
+    # -- 🆕  BINDING_NS for product link bindings --
+    BINDING_NS = uuid.UUID("4f8f6d5a-5a65-4f2a-82d8-5c5f1c2e8c9a")  # NEVER CHANGE THIS UUID IF WANT TO CHANGE, CHANGE DATABASE ALSO
+    # ------------------------------------------------------------------
 
     def __init__(self, db_client: Client):
         if db_client is None:
-            raise ConnectionError("A valid Supabase client was not provided to FoodRecommendService.")
+            raise ConnectionError("A valid Supabase client was not provided to ProductRecommendService.")
         self.db_client = db_client
 
         self.non_streaming_llm = ChatOpenAI(
@@ -31,7 +36,7 @@ class FoodRecommendService:
 
         self.product_rec_parser = JsonOutputParser()
         self.product_rec_runnable = (
-            FOOD_PRODUCT_RECOMMENDER_PROMPT_TEMPLATE
+            PRODUCT_RECOMMENDER_PROMPT_TEMPLATE
             | self.non_streaming_llm
             | self.product_rec_parser
         )
@@ -77,13 +82,14 @@ class FoodRecommendService:
                 shopping_context=shopping_context,
                 metadata=metadata,
             )
+            asyncio.create_task(self._register_titles(normalized))
             if not stored:
-                print(f"[FoodProductRecommendations] Failed to store recs for user {user_id}")
+                print(f"[ProductProductRecommendations] Failed to store recs for user {user_id}")
 
             return normalized
 
         except Exception as exc:
-            print(f"[FoodProductRecommendations] Error generating recs for user {user_id}: {exc}")
+            print(f"[ProductProductRecommendations] Error generating recs for user {user_id}: {exc}")
             return None
 
     async def get_current_recommendations(self, user_id: str) -> List[Dict[str, Any]]:
@@ -113,7 +119,7 @@ class FoodRecommendService:
                 return recommendations
             return []
         except Exception as exc:
-            print(f"[FoodProductRecommendations] Error fetching recs for user {user_id}: {exc}")
+            print(f"[ProductProductRecommendations] Error fetching recs for user {user_id}: {exc}")
             return []
 
     async def store_recommendations(
@@ -151,8 +157,48 @@ class FoodRecommendService:
 
             return bool(getattr(resp, "data", None))
         except Exception as exc:
-            print(f"[FoodProductRecommendations] Error storing recs for user {user_id}: {exc}")
+            print(f"[ProductProductRecommendations] Error storing recs for user {user_id}: {exc}")
             return False
+
+    async def _register_titles(self, recommendations: List[Dict[str, Any]]) -> None:
+        uniq: set[str] = set()
+        rows: List[Dict[str, Any]] = []
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        for item in recommendations:
+            title = (item.get("product_name") or "").strip()
+            if not title:
+                continue
+            nt = self._normalize_title(title)
+            binding_id = self._make_binding_id(title)
+            if binding_id in uniq:
+                continue
+            uniq.add(binding_id)
+            rows.append({
+                "id": binding_id,
+                "normalized_title": nt,
+                "updated_at": now_iso,
+            })
+
+        if not rows:
+            return
+
+        await asyncio.to_thread(
+            lambda: (
+                self.db_client
+                .table(self.LINK_TABLE) 
+                .upsert(rows, on_conflict="id")
+                .execute()
+            )
+        )
+    
+
+    def _normalize_title(self, title: str) -> str:
+        t = (title or "").strip().lower()
+        return " ".join(t.split())  # collapse whitespace
+
+    def _make_binding_id(self, title: str) -> str:
+        return str(uuid.uuid5(self.BINDING_NS, self._normalize_title(title)))
 
     async def _ensure_dict(self, llm_response: Any) -> Optional[Dict[str, Any]]:
         """
@@ -164,9 +210,9 @@ class FoodRecommendService:
             try:
                 return json.loads(llm_response)
             except json.JSONDecodeError as exc:
-                print(f"[FoodProductRecommendations] JSON decode error: {exc}")
+                print(f"[ProductProductRecommendations] JSON decode error: {exc}")
         else:
-            print(f"[FoodProductRecommendations] Unexpected LLM response type: {type(llm_response)}")
+            print(f"[ProductProductRecommendations] Unexpected LLM response type: {type(llm_response)}")
         return None
 
     def _extract_recommendations(self, parsed_response: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
@@ -198,6 +244,8 @@ class FoodRecommendService:
                 or item.get("name")
                 or "추천 상품"
             )
+
+            item["binding_id"] = self._make_binding_id(item["product_name"])
 
             item["category"] = item.get("category") or item.get("product_category") or "general"
 

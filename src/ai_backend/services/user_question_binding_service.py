@@ -38,6 +38,7 @@ class UserQuestionBindingService:
             .eq("user_id", user_id)
             .eq("question_id", question_id)
             .eq("status", "pending")
+            .eq("session_id", session_id)
         )
         if session_id is None:
             q = q.is_("session_id", None)
@@ -54,31 +55,20 @@ class UserQuestionBindingService:
         generated_for_body_state_at: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        if not questions:
-            return []
+        norm_session = session_id or ""
         ts = generated_for_body_state_at or datetime.now(timezone.utc).isoformat()
 
-        question_ids: List[str] = [q["id"] for q in questions if q.get("id")]
-        existing_pending: List[str] = []
-        existing_res = (
-            self.db.table(self.TABLE)
-            .select("question_id")
-            .eq("user_id", user_id)
-            .eq("status", "pending")
-            .in_("question_id", question_ids)
-            .execute()
-        )
-        existing_rows = existing_res.data or []
-        existing_pending = [r.get("question_id") for r in existing_rows if r.get("question_id")]
-
         rows_to_insert: List[Dict[str, Any]] = []
+        seen_qids: set = set()
+
         for q in questions:
             qid = q.get("id")
-            if not qid or qid in existing_pending:
+            if not qid or qid in seen_qids:
                 continue
+            seen_qids.add(qid)
             rows_to_insert.append({
                 "user_id": user_id,
-                "session_id": session_id,
+                "session_id": norm_session,
                 "question_id": qid,
                 "question_tag": q.get("question_tag", "general"),
                 "system": q.get("system"),
@@ -91,8 +81,9 @@ class UserQuestionBindingService:
         if not rows_to_insert:
             return []
 
-        # Use insert (not upsert) since we filtered duplicates above
-        res = self.db.table(self.TABLE).insert(rows_to_insert).execute()
+        res = self.db.table(self.TABLE).upsert(
+            rows_to_insert, on_conflict="user_id,session_id,question_id"
+        ).execute()
         return res.data or []
 
     async def latest_pending_generation_ts(self, user_id: str) -> Optional[str]:
