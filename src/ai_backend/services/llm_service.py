@@ -479,6 +479,10 @@ class LLMService:
                 print(f"QUESTION GENERATOR: DEBUG: TAG: {tag}")
 
                 if tag:
+
+                    yield "\n" + json.dumps({
+                        "event": "tracking_questions_generating",
+                    }) + "\n"
                     questions = await self.get_or_generate_tracking_by_tag(
                         user_id=user_id,
                         question_tag=tag,         

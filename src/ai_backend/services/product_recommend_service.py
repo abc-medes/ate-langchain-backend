@@ -150,7 +150,7 @@ class ProductRecommendService:
                 lambda: (
                     self.db_client
                     .table(self.TABLE_NAME)
-                    .insert(payload)
+                    .upsert(payload, on_conflict="user_id")
                     .execute()
                 )
             )
@@ -232,6 +232,7 @@ class ProductRecommendService:
         Ensure each product entry has the required fields in the expected types.
         """
         normalized: List[Dict[str, Any]] = []
+        seen: set[str] = set()
 
         for entry in recommendations:
             if not isinstance(entry, dict):
@@ -246,6 +247,11 @@ class ProductRecommendService:
             )
 
             item["binding_id"] = self._make_binding_id(item["product_name"])
+
+            bid = item["binding_id"]
+            if bid in seen:
+                continue
+            seen.add(bid)
 
             item["category"] = item.get("category") or item.get("product_category") or "general"
 
