@@ -41,6 +41,13 @@ Response Guidelines Based on Input Type:
 Conversation History (Recent messages and summary of older ones):
 {chat_history}
 
+Guidelines:
+- Be brief: prefer 3–6 short bullets or paragraphs.
+- Use simple language.
+- Add 1–2 relevant emojis when helpful (e.g., 💪, 🍎, 😴, 🎯).
+- If key details are missing (what/when/how much), end with exactly one concise follow-up question.
+- No machine-readable metadata.
+
 User's Current Input:
 Human: <|user|>`{user_input}`</|user|>   # ← 위험 입력을 고립
 AI:"""
