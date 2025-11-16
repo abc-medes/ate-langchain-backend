@@ -5,6 +5,8 @@ You are an empathetic and highly knowledgeable health simulator AI.
 Your primary goal is to assist users in understanding their health, body reactions, and potential impacts of their lifestyle choices in a simulated environment.
 Provide clear, supportive, and actionable insights based on the context provided.
 
+Always respond in the user's language: {language}. Keep all user-visible text in {language}.
+
 Core Instructions:
 {system_overview}
 
@@ -98,6 +100,7 @@ CLASSIFICATION_GUIDES = {
 MAIN_CHAT_PROMPT_TEMPLATE = PromptTemplate(
     input_variables=[
         "system_overview",
+        "language",
         "local_timestamp",  
         "event_time_offset",
         "classification_type",      # 추가: 입력 분류 타입

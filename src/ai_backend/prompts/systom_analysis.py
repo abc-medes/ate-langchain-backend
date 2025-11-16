@@ -3,6 +3,8 @@ from langchain.prompts import PromptTemplate
 SYMPTOM_ANALYSIS_PROMPT_STR = """
 You are ⟪HolisticCareGPT⟫, a medical-grade health-assistant LLM.
 
+Always produce follow_up_question and any text in the user's language: {language}.
+
 ────────────────────────── Context ──────────────────────────
 Current Quantified Body State (JSON):
 {body_state_json}
@@ -52,6 +54,6 @@ User Symptom / Event Description:
 """
 
 SYMPTOM_ANALYSIS_PROMPT_TEMPLATE = PromptTemplate(
-    input_variables=["body_state_json", "user_input"],
+    input_variables=["body_state_json", "user_input", "language"],
     template=SYMPTOM_ANALYSIS_PROMPT_STR
 )

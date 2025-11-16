@@ -148,7 +148,7 @@ class LLMService:
     def set_setting_service(self, svc: SettingService) -> None:
         self.setting_service = svc
 
-    async def process_input_for_long_term_memory(self, user_id: str, user_input: str, local_timestamp_str: Optional[str] = None) -> Dict[str, Any]:
+    async def process_input_for_long_term_memory(self, user_id: str, user_input: str, local_timestamp_str: Optional[str] = None, language: str = "en") -> Dict[str, Any]:
         """
         Analyzes user input to identify and store long-term health facts using LLMChain.
         """
@@ -159,7 +159,7 @@ class LLMService:
             raw_chain_response_for_debug = None # Initialize for logging in case of error
 
             try:
-                chain_input = {"local_timestamp_str": local_timestamp_str, "user_input": user_input, "utc_timestamp": current_timestamp.isoformat()}
+                chain_input = {"local_timestamp_str": local_timestamp_str, "user_input": user_input, "utc_timestamp": current_timestamp.isoformat(), "language": language}
                 chain_response = self.memory_chain.invoke(chain_input)
                 raw_chain_response_for_debug = chain_response # Store for debugging
                 
@@ -200,6 +200,7 @@ class LLMService:
     self,
     user_id: str,
     local_timestamp_str: Optional[str],
+        language: str = "en",
     ) -> Optional[Dict[str, Any]]:
         """
         Initializes the very first body state for a user based on their onboarding data.
@@ -221,6 +222,7 @@ class LLMService:
                     "user_event_description": "Initial state generation based on onboarding profile.",
                     "current_local_time": current_time_utc.isoformat(),
                     "current_utc_time": local_timestamp,
+                    "language": language,
                     "body_simulator_data": "null",
                     "health_metrics": health_metrics_for_prompt,
                     "should_initialize_body_simulator": True
@@ -250,7 +252,7 @@ class LLMService:
                 
                 if success:
                     print(f"Successfully initialized and stored body state for user {user_id}")
-                    asyncio.create_task(self.llm_generate_insights(user_id, initial_body_state_json["baseline_state"], raw_health_metrics_from_db))
+                    asyncio.create_task(self.llm_generate_insights(user_id, initial_body_state_json["baseline_state"], raw_health_metrics_from_db, language=language))
                     return initial_body_state_json
                 else:
                     print(f"Error: Failed to store initial body state for user {user_id}")
@@ -267,6 +269,7 @@ class LLMService:
         request: ChatMessage,
         redis_cli: redis.Redis,
         classification: Dict[str, Any],
+        language: str = "en",
     ) -> Optional[Dict[str, Any]]:
         """
         Generates an updated body simulator state based on user input, time elapsed,
@@ -296,6 +299,7 @@ class LLMService:
                     "user_event_description": request.message,
                     "current_local_time": local_timestamp,
                     "current_utc_time": current_time_utc.isoformat(),
+                    "language": language,
                     "body_simulator_data": body_simulator_data_for_prompt,
                     "health_metrics": health_metrics_for_prompt,
                     "should_initialize_body_simulator": False
@@ -320,18 +324,19 @@ class LLMService:
                 if type == "HABIT_UPDATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
                     await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
-                    if self.insights_service:
+                if self.insights_service:
                         asyncio.create_task(
                             self.insights_service.generate_insights(
                                 user_id=user_id,
                                 body_state=new_body_state_json,
                                 health_metrics=raw_health_metrics_from_db, 
+                                language=language,
                             )
                         )
                 elif type == "LIVE_EVENT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
-                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
-                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
+                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "EMOTIONAL_STATE":
                     print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
@@ -342,19 +347,20 @@ class LLMService:
                                 user_id=user_id,
                                 body_state=new_body_state_json,
                                 health_metrics=raw_health_metrics_from_db, 
+                                language=language,
                             )
                         )
                 elif type == "SYMPTOM_REPORT":
                     print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
-                    await self.llm_analyse_symptom(new_body_state_json, request.message)
-                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
-                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    await self.llm_analyse_symptom(new_body_state_json, request.message, language=language)
+                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
+                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
 
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "ENVIRONMENTAL_CONTEXT":
                     print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
-                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db))
-                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db))
+                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
+                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
                 elif type == "AMBIGUOUS_INPUT":
                     pass
@@ -368,7 +374,7 @@ class LLMService:
                 return None
 
     async def llm_analyse_symptom(
-        self, body_state: Dict[str, Any], user_input: str
+        self, body_state: Dict[str, Any], user_input: str, language: str = "en"
     ) -> Dict[str, Any]:
         """Run the Symptom-analysis LLM and return parsed JSON."""
         try:
@@ -376,19 +382,20 @@ class LLMService:
                 {
                     "body_state_json": json.dumps(body_state, indent=2),
                     "user_input": user_input,
+                    "language": language,
                 }
             )
         except Exception as e:
             print(f"Symptom analysis error: {e}")
             return {"needs_follow_up": False, "analysis": [], "recommendations": []}
         
-    async def llm_generate_insights(self, user_id: str, body_state: Dict[str, Any], health_metrics: Dict[str, Any]) -> None:
+    async def llm_generate_insights(self, user_id: str, body_state: Dict[str, Any], health_metrics: Dict[str, Any], language: str = "en") -> None:
         """
         Generates insights for the user.
         """
         if self.insights_service:
             asyncio.create_task(
-                self.insights_service.generate_insights(user_id, body_state, health_metrics)
+                self.insights_service.generate_insights(user_id, body_state, health_metrics, language=language)
             )
         else:
             print(f"Warning: Insights service not initialized for user {user_id}")
@@ -421,6 +428,7 @@ class LLMService:
         user_id: str,
         request: ChatMessage,
         classification: Dict[str, Any],
+        language: str = "en",
     ) -> AsyncIterator[str]:
         """Generate a contextual health response using the main LLMChain with ConversationSummaryBufferMemory."""
         with trace(name="generate_contextual_health_response_v2"):
@@ -451,6 +459,7 @@ class LLMService:
                     "messages": initial_messages,
                     "user_input": request.message,
                     "system_overview": system_overview_text,
+                    "language": language,
                     "retrieved_rag_context": rag_context_text,
                     "persistent_health_data": persistent_health_data_str,
                     "local_timestamp": request.client_local_timestamp_iso,
@@ -486,7 +495,7 @@ class LLMService:
                     questions = await self.get_or_generate_tracking_by_tag(
                         user_id=user_id,
                         question_tag=tag,         
-                        language="ko",
+                        language=language,
                         max_questions="2",
                         options_per_question="3",
                         goal_focus=tag,
@@ -529,13 +538,13 @@ class LLMService:
                 # traceback.print_exc()
                 yield "I apologize, but I'm having trouble processing your request right now."
 
-    async def classify_user_input(self, user_input: str) -> Dict[str, Any]:
+    async def classify_user_input(self, user_input: str, language: str = "en") -> Dict[str, Any]:
         """
         Return dict like:
         { "type": "HABIT_UPDATE", "needs_follow_up": False, "follow_up_question": "" }
         """
         try:
-            result = await self.chat_divider_chain.ainvoke({"user_input": user_input})
+            result = await self.chat_divider_chain.ainvoke({"user_input": user_input, "language": language})
             if isinstance(result, dict):
                 return result
             return json.loads(result)  # fallback
@@ -543,9 +552,9 @@ class LLMService:
             print(f"Classifier error: {e}")
             return {"type": "AMBIGUOUS_INPUT", "needs_follow_up": False}
         
-    async def classify_settings_or_memory(self, user_input: str) -> Dict[str, Any]:
+    async def classify_settings_or_memory(self, user_input: str, language: str = "en") -> Dict[str, Any]:
         try:
-            result = await self.settings_or_memory_router_chain.ainvoke({"user_input": user_input})
+            result = await self.settings_or_memory_router_chain.ainvoke({"user_input": user_input, "language": language})
             return result if isinstance(result, dict) else json.loads(result)
         except Exception as e:
             print(f"Settings/Mem router error: {e}")
@@ -554,13 +563,14 @@ class LLMService:
     async def process_input_for_ai_settings(
         self,
         user_id: str,
-        user_input: str
+        user_input: str,
+        language: str = "en",
     ) -> AISettingsResponse:
         """
         Parses AI settings from the user's input and updates persistence via settings service.
         """
         try:
-            parsed = await self.ai_settings_chain.ainvoke({"user_input": user_input})
+            parsed = await self.ai_settings_chain.ainvoke({"user_input": user_input, "language": language})
             if isinstance(parsed, str):
                 try:
                     parsed = json.loads(parsed)
@@ -578,17 +588,18 @@ class LLMService:
         self,
         user_id: str,
         user_input: str,
-        local_timestamp_str: Optional[str] = None
+        local_timestamp_str: Optional[str] = None,
+        language: str = "en",
     ) -> SettingsOrMemoryResponse:
         """
         Routes user input: if it's AI settings, update them; otherwise, run long-term memory pipeline.
         """
         try:
-            route_obj = await self.classify_settings_or_memory(user_input)
+            route_obj = await self.classify_settings_or_memory(user_input, language=language)
             route = (route_obj or {}).get("route", "IGNORE")
 
             if route == "AI_SETTINGS":
-                updated_settings = await self.process_input_for_ai_settings(user_id=user_id, user_input=user_input,)
+                updated_settings = await self.process_input_for_ai_settings(user_id=user_id, user_input=user_input, language=language)
                 return {
                     "path": "ai_settings",
                     "updated_value": updated_settings,
@@ -730,6 +741,7 @@ class LLMService:
             request=request,
             redis_cli=redis_cli,
             classification={"type": "LIVE_EVENT"},
+            # language not critical here since output is JSON-only; omit for default
         )
 
     async def _infer_question_tag_from_db(

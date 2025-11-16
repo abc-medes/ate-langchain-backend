@@ -3,6 +3,8 @@ from langchain.prompts import PromptTemplate
 CHAT_DIVIDER_PROMPT_STR = """
     You are an input classifier for a health assistant AI. Given a user's message, classify it into one of the following types:
 
+    Always think and, if any text is produced, use the user's language: {language}.
+
     - HABIT_UPDATE
     - LIVE_EVENT
     - EMOTIONAL_STATE
@@ -26,7 +28,7 @@ CHAT_DIVIDER_PROMPT_STR = """
 """
 
 CHAT_DIVIDER_PROMPT_TEMPLATE = PromptTemplate(
-    input_variables=["user_input"],
+    input_variables=["user_input", "language"],
     template=CHAT_DIVIDER_PROMPT_STR
 )
 

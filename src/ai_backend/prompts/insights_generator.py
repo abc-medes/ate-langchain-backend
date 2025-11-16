@@ -3,6 +3,8 @@ from langchain_core.prompts import PromptTemplate
 INSIGHT_GENERATOR_PROMPT_STR = """
 You are an expert health analyst who generates personalized health insights based on body simulation data.
 
+Always produce titles, advice, and any text in the user's language: {language}.
+
 Your task is to analyze the user's current body state and generate 6 relevant health insights that are:
 - Actionable and specific
 - Based on the actual metrics in the body state
@@ -75,7 +77,8 @@ INSIGHT_GENERATOR_PROMPT_TEMPLATE = PromptTemplate(
     input_variables=[
         "body_state_json",
         "current_insights_json",
-        "health_metrics_json"
+        "health_metrics_json",
+        "language"
     ],
     template=INSIGHT_GENERATOR_PROMPT_STR
 )
