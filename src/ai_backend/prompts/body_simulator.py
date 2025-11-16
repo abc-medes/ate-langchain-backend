@@ -2,6 +2,8 @@ from langchain_core.prompts import PromptTemplate
 
 BODY_SIMULATOR_PROMPT_STR = """
 
+Note: The user's language is {language}. If you must output any human-readable text (avoid unless necessary), use {language}. Otherwise, output strict JSON only.
+
   
   만약 {should_initialize_body_simulator} 이면, {health_metrics} 를 바탕으로 중요하게 여긴 후에 초기 상태를 생성하세요.
 
@@ -262,6 +264,6 @@ Is Initial State:
 """
 
 BODY_SIMULATOR_PROMPT_TEMPLATE = PromptTemplate(
-            input_variables=["user_event_description", "current_local_time", "current_utc_time", "body_simulator_data", "health_metrics", "should_initialize_body_simulator"],
+            input_variables=["user_event_description", "current_local_time", "current_utc_time", "body_simulator_data", "health_metrics", "should_initialize_body_simulator", "language"],
             template=BODY_SIMULATOR_PROMPT_STR
         )

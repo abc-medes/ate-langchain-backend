@@ -42,7 +42,8 @@ class InsightService:
         self, 
         user_id: str, 
         body_state: Dict[str, Any],
-        health_metrics: Dict[str, Any]
+        health_metrics: Dict[str, Any],
+        language: str = "en",
     ) -> Optional[List[Dict[str, Any]]]:
         try:
             current_insights = await self.get_current_insights(user_id)
@@ -50,7 +51,8 @@ class InsightService:
             prompt_data = {
                 "body_state_json": json.dumps(body_state, indent=2),
                 "current_insights_json": json.dumps(current_insights, indent=2),
-                "health_metrics_json": json.dumps(health_metrics, indent=2)
+                "health_metrics_json": json.dumps(health_metrics, indent=2),
+                "language": language,
             }
 
             # LLM invoke

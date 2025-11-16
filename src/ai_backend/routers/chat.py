@@ -17,7 +17,7 @@ from ai_backend.services.insights_service import InsightService
 from ai_backend.services.question_catalog_service import QuestionCatalogService
 from ai_backend.services.setting_service import SettingService
 from fastapi.responses import StreamingResponse
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Header
 from typing import Optional
 
 from ai_backend.services.user_question_binding_service import UserQuestionBindingService
@@ -97,12 +97,13 @@ async def generate_health_chat(
     request: ChatMessage,
     user_id: str = Depends(AuthService.verify_token),
     redis_cli: redis.Redis = Depends(get_redis_client),
+    accept_language: Optional[str] = Header(default=None, alias="Accept-Language"),
 ):
     """Generate contextual health response using OpenAI LLM."""
     try:
         await AuthService.verify_user_access(user_id)
         # 1️⃣  분류
-        classification = await llm_service_singleton.classify_user_input(request.message)
+        classification = await llm_service_singleton.classify_user_input(request.message, language=(accept_language or "en"))
 
 
         # 2️⃣  스트리밍 응답
@@ -110,6 +111,7 @@ async def generate_health_chat(
             user_id=user_id,
             request=request,
             classification=classification,
+            language=(accept_language or "en"),
         )
 
 
@@ -119,6 +121,7 @@ async def generate_health_chat(
                 request=request,
                 redis_cli=redis_cli,
                 classification=classification,
+                language=(accept_language or "en"),
             )
         )
 
@@ -140,6 +143,7 @@ async def generate_health_chat(
 async def initialize_body_simulator(
     user_id: str = Depends(AuthService.verify_token),
     local_timestamp_str: Optional[str] = None,
+    accept_language: Optional[str] = Header(default=None, alias="Accept-Language"),
 ):
     """
     Initializes the body simulator state for a user after onboarding.
@@ -150,7 +154,8 @@ async def initialize_body_simulator(
 
         initial_state = await llm_service_singleton.initialize_body_simulator_for_user(
             user_id=user_id,
-            local_timestamp_str=local_timestamp_str
+            local_timestamp_str=local_timestamp_str,
+            language=(accept_language or "en"),
         )
 
         if initial_state:
@@ -166,6 +171,7 @@ async def initialize_body_simulator(
 async def process_settings_or_memory(
     request: ChatMessage,
     user_id: str = Depends(AuthService.verify_token),
+    accept_language: Optional[str] = Header(default=None, alias="Accept-Language"),
 ):
     """
     Process user input for either AI settings updates or long-term memory extraction.
@@ -177,6 +183,7 @@ async def process_settings_or_memory(
             user_id=user_id,
             user_input=request.message,
             local_timestamp_str=request.client_local_timestamp_iso,
+            language=(accept_language or "en"),
         )
         return {"status": "success", "result": result}
     except Exception as e:
@@ -184,17 +191,18 @@ async def process_settings_or_memory(
 
 @router.post("/create/tracking-questions")
 async def create_tracking_questions(
-    language: str = Body("ko"),
+    language: str = Body(None),
     max_questions: str = Body("2"),
     options_per_question: str = Body("3"),
     goal_focus: str = Body("general"),
     user_id: str = Depends(AuthService.verify_token),
+    accept_language: Optional[str] = Header(default=None, alias="Accept-Language"),
 ):
     await AuthService.verify_user_access(user_id)
     # rows = await llm_service_singleton.get_or_generate_tracking_by_tag(
     #     user_id=user_id,
     #     question_tag=question_tag,
-    #     language=language,
+    #     language=(language or accept_language or "ko"),
     #     max_questions=max_questions,
     #     options_per_question=options_per_question,  
     #     goal_focus=goal_focus,

@@ -3,6 +3,8 @@ from langchain_core.prompts import PromptTemplate
 QUESTION_TAGIFIER_PROMPT_STR = """
 You extract a concise topic tag for interactive tracking questions.
 
+Think in the user's language: {language}. Output remains ASCII snake_case.
+
 Rules:
 - Output a single tag that best represents the user’s most relevant, actionable topic.
 - Format: lowercase, snake_case, 3-5 words. ASCII letters, numbers, underscore only.
@@ -17,6 +19,6 @@ INPUT:
 """
 
 QUESTION_TAGIFIER_PROMPT_TEMPLATE = PromptTemplate(
-    input_variables=["user_input"],
+    input_variables=["user_input", "language"],
     template=QUESTION_TAGIFIER_PROMPT_STR,
 )

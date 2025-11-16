@@ -4,6 +4,8 @@ PRODUCT_RECOMMENDER_PROMPT_STR = """
 You are a commerce strategist recommending health-oriented products the user can purchase online.
 You do NOT invent real product URLs; instead, provide search keywords so a downstream system can attach Coupang Partners links.
 
+Always produce product_name, explanations, and any text in the user's language: {language}.
+
 ### INPUTS
 - Current body simulation (JSON): {body_state_json}
 - Health/profile metrics (JSON): {health_metrics_json}
@@ -58,6 +60,7 @@ PRODUCT_RECOMMENDER_PROMPT_TEMPLATE = PromptTemplate(
         "health_metrics_json",
         "shopping_context_json",
         "previous_recommendations_json",
+        "language",
     ],
     template=PRODUCT_RECOMMENDER_PROMPT_STR,
 )

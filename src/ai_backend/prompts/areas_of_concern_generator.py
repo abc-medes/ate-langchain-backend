@@ -3,6 +3,8 @@ from langchain_core.prompts import PromptTemplate
 AREAS_OF_CONCERN_PROMPT_STR = """
 You are an expert health analyst who identifies health concerns based on body simulation data.
 
+Always produce all text in the user's language: {language}.
+
 Your task is to analyze the user's current body state and identify areas that need attention based on metric thresholds.
 
 ### INPUT DATA:
@@ -128,7 +130,8 @@ Remember: Only flag genuine concerns based on the thresholds. Don't create conce
 AREAS_OF_CONCERN_PROMPT_TEMPLATE = PromptTemplate(
     input_variables=[
         "body_state_json",
-        "health_metrics_json"
+        "health_metrics_json",
+        "language",
     ],
     template=AREAS_OF_CONCERN_PROMPT_STR
 )

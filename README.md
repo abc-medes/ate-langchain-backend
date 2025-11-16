@@ -113,3 +113,7 @@ FEATURES TO MAKE
    Build a dashboard that shows users trends over time, such as daily calorie intake, macronutrient breakdown, and popular food items.
    • Data Visualization:
    Include charts and graphs to help users visualize their nutrition and dietary habits.
+
+
+# 11/15
+language 받아서 prompt 에 넣기.

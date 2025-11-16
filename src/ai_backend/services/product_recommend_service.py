@@ -48,6 +48,7 @@ class ProductRecommendService:
         health_metrics: Dict[str, Any],
         shopping_context: Optional[Dict[str, Any]] = None,
         limit: Optional[int] = None,
+        language: str = "en",
     ) -> Optional[List[Dict[str, Any]]]:
         """
         Invoke LLM to generate product recommendations and persist them.
@@ -60,6 +61,7 @@ class ProductRecommendService:
                 "health_metrics_json": json.dumps(health_metrics, indent=2, ensure_ascii=False),
                 "shopping_context_json": json.dumps(shopping_context or {}, indent=2, ensure_ascii=False),
                 "previous_recommendations_json": json.dumps(previous or [], indent=2, ensure_ascii=False),
+                "language": language,
             }
 
             llm_response = await self.product_rec_runnable.ainvoke(prompt_payload)

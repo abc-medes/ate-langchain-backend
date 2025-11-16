@@ -3,6 +3,8 @@ from langchain_core.prompts import PromptTemplate
 HEALTH_STRENGTHS_PROMPT_STR = """
 You are an expert health analyst who identifies and celebrates health achievements based on body simulation data.
 
+Always produce all text in the user's language: {language}.
+
 Your task is to analyze the user's current body state and identify areas that are performing exceptionally well.
 
 ### INPUT DATA:
@@ -173,7 +175,8 @@ Remember: This is about CELEBRATION and POSITIVE REINFORCEMENT. Acknowledge what
 HEALTH_STRENGTHS_PROMPT_TEMPLATE = PromptTemplate(
     input_variables=[
         "body_state_json",
-        "health_metrics_json"
+        "health_metrics_json",
+        "language",
     ],
     template=HEALTH_STRENGTHS_PROMPT_STR
 )

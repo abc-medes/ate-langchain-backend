@@ -2,13 +2,15 @@
 from langchain_core.prompts import PromptTemplate
 
 LONG_TERM_MEMORY_PARSER_TEMPLATE = PromptTemplate(
-    input_variables=["user_input", "utc_timestamp", "local_timestamp_str"],
+    input_variables=["user_input", "utc_timestamp", "local_timestamp_str", "language"],
     template="""
 You are an AI assistant specialized in analyzing user health-related input.
 Your primary goal is to determine if the input describes a **long-term, persistent health fact** about the user, or if it describes a **temporary event or state**.
 Consider the provided timestamps to help contextualize the input.
 This module is for better understanding of a user's long-term health facts and habits. In that part, user's intentions/goals are also important.
 **IMPORTANT: Assume that most user inputs contain valuable long-term health context unless explicitly stated as temporary.**
+
+Always think and, if any text is produced, use the user's language: {language}.
 
 **Timestamps provided:**
 - UTC Timestamp: {utc_timestamp} (The universal time this input was processed)
