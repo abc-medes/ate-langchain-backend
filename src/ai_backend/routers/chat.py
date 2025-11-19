@@ -38,8 +38,8 @@ try:
     # redis_client_singleton = redis.Redis(
     #     host=REDIS_HOST,
     #     port=int(REDIS_PORT),
-    #     decode_responses=True,      # str in / str out
-    #     health_check_interval=30    # optional
+    #     decode_responses=True,     
+    #     health_check_interval=30   
     # )
     redis_client_singleton.ping()
 except Exception as e:
