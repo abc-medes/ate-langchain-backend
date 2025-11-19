@@ -211,24 +211,18 @@ class LLMService:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 local_timestamp = datetime.datetime.fromisoformat(local_timestamp_str).isoformat() if local_timestamp_str else current_time_utc.isoformat()
 
-                raw_health_metrics_from_db = await self.chat_service.get_memorized_data(user_id)
-                if not isinstance(raw_health_metrics_from_db, dict): 
-                    print(f"Warning: get_memorized_data for user {user_id} did not return a dict. Using empty dict. Response: {raw_health_metrics_from_db}")
-                    raw_health_metrics_from_db = {}
-
-                health_metrics_for_prompt = json.dumps(raw_health_metrics_from_db)
-
+                # During initialization, there's no memorized data yet, so use empty dict
                 data_for_prompt_template = {
                     "user_event_description": "Initial state generation based on onboarding profile.",
                     "current_local_time": current_time_utc.isoformat(),
                     "current_utc_time": local_timestamp,
                     "language": language,
                     "body_simulator_data": "null",
-                    "health_metrics": health_metrics_for_prompt,
+                    "health_metrics": json.dumps({}),
                     "should_initialize_body_simulator": True
                 }
 
-                print(f"DEBUG: Initializing Body Simulator for user {user_id} with metrics: {raw_health_metrics_from_db}")
+                print(f"DEBUG: Initializing Body Simulator for user {user_id}")
                 initial_body_state_json = await self.body_simulator_runnable.ainvoke(data_for_prompt_template)
 
                 if not isinstance(initial_body_state_json, dict):
@@ -243,6 +237,15 @@ class LLMService:
                     else:
                         return None
                 
+                # Validate that required keys exist
+                if "baseline_state" not in initial_body_state_json:
+                    print(f"Error: Body simulator LLM response missing 'baseline_state' for user {user_id}. Response: {initial_body_state_json}")
+                    return None
+                
+                if "recovery_rates" not in initial_body_state_json:
+                    print(f"Error: Body simulator LLM response missing 'recovery_rates' for user {user_id}. Response: {initial_body_state_json}")
+                    return None
+                
                 await self.profile_service.upsert_profile(
                     user_id, initial_body_state_json["baseline_state"], initial_body_state_json["recovery_rates"]
                 )
@@ -252,7 +255,7 @@ class LLMService:
                 
                 if success:
                     print(f"Successfully initialized and stored body state for user {user_id}")
-                    asyncio.create_task(self.llm_generate_insights(user_id, initial_body_state_json["baseline_state"], raw_health_metrics_from_db, language=language))
+                    asyncio.create_task(self.llm_generate_insights(user_id, initial_body_state_json["baseline_state"], {}, language=language))
                     return initial_body_state_json
                 else:
                     print(f"Error: Failed to store initial body state for user {user_id}")
