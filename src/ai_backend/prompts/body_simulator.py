@@ -2,6 +2,25 @@ from langchain_core.prompts import PromptTemplate
 
 BODY_SIMULATOR_PROMPT_STR = """
 
+═══════════════════════════════════════════════════════════════════════════════
+⚠️ CRITICAL OUTPUT FORMAT REQUIREMENT - READ THIS FIRST ⚠️
+═══════════════════════════════════════════════════════════════════════════════
+
+The variable `should_initialize_body_simulator` is set to: {should_initialize_body_simulator}
+
+**IF `should_initialize_body_simulator` is TRUE:**
+Your output MUST be a JSON object with EXACTLY these two top-level keys:
+- "baseline_state" (containing all organ states)
+- "recovery_rates" (containing hourly recovery rates for each metric)
+
+DO NOT output organ keys directly like "Brain", "Heart", etc. at the top level.
+You MUST wrap them inside "baseline_state".
+
+**IF `should_initialize_body_simulator` is FALSE:**
+Your output should be organ keys directly: "Brain", "Heart", "Lungs", etc.
+
+═══════════════════════════════════════════════════════════════════════════════
+
 Note: The user's language is {language}. If you must output any human-readable text (avoid unless necessary), use {language}. Otherwise, output strict JSON only.
 
   
@@ -208,39 +227,80 @@ Your task is to calculate the new body state based on all these inputs and outpu
 
 ### 7. OUTPUT FORMAT: JSON
 
-**You MUST output a valid JSON object representing the current state of the entire `BodySystemModel`.**
-Your entire response must be ONLY the JSON object. Do not include any other text, explanations, or markdown formatting (like ```json) around the JSON output.
-The JSON object should have a key for each organ, and each organ key should map to an object containing its metrics as key-value pairs.
+⚠️ **REMINDER: Check `should_initialize_body_simulator` value before outputting!** ⚠️
 
-When processing an event, your response should be the *complete updated JSON state* reflecting all changes, including chained reactions and passive recovery up to `"{current_utc_time}"`.
+**IF `{should_initialize_body_simulator}` is `true` (INITIALIZATION):**
+You MUST return a JSON object with EXACTLY two top-level keys. DO NOT output organ keys at the top level.
+```json
+{{
+  "baseline_state": {{
+    "Brain": {{ "stressLevel": 30.0, "serotonin": 60.0, "sleepRhythm": 75.0, "cortisol": 25.0 }},
+    "Heart": {{ "bloodSugar": 85.0, "bloodPressure": 115.0, "heartRate": 65.0, "HRV": 65.0 }},
+    "Lungs": {{ "oxygenSaturation": 98.0, "lungHealth": 90.0, "pmExposure": 10.0, "respiratoryRate": 14.0 }},
+    "Liver": {{ "detoxCapacity": 80.0, "liverEnzymes": 20.0, "fatProcessing": 70.0, "alcoholLoad": 0.0 }},
+    "Stomach": {{ "digestionSpeed": 60.0, "acidity": 2.5, "nauseaRisk": 5.0, "foodRetention": 1.5 }},
+    "Intestines": {{ "gutBacteriaDiversity": 75.0, "inflammation": 5.0, "absorptionRate": 85.0, "gasLevel": 3.0 }},
+    "Kidneys": {{ "hydration": 75.0, "electrolyteBalance": 90.0, "ureaClearance": 65.0, "toxicityLoad": 3.0 }},
+    "Endocrine": {{ "insulinSensitivity": 80.0, "thyroidFunction": 50.0, "estrogenTestosteroneRatio": 1.0 }},
+    "Nervous": {{ "focusLevel": 70.0, "moodStability": 70.0, "anxietyLevel": 15.0, "neuroFlexibility": 75.0 }}
+  }},
+  "recovery_rates": {{
+    "Brain": {{ "stressLevel": -1.5, "serotonin": 0.5, "sleepRhythm": 0.2, "cortisol": -1.5 }},
+    "Heart": {{ "bloodSugar": -2.0, "bloodPressure": 0.0, "heartRate": 0.0, "HRV": 0.5 }},
+    "Lungs": {{ "oxygenSaturation": 0.0, "lungHealth": 0.1, "pmExposure": -0.5, "respiratoryRate": 0.0 }},
+    "Liver": {{ "detoxCapacity": 0.2, "liverEnzymes": -0.5, "fatProcessing": 0.1, "alcoholLoad": -2.0 }},
+    "Stomach": {{ "digestionSpeed": 0.0, "acidity": 0.0, "nauseaRisk": -0.5, "foodRetention": -0.2 }},
+    "Intestines": {{ "gutBacteriaDiversity": 0.1, "inflammation": -0.3, "absorptionRate": 0.0, "gasLevel": -0.5 }},
+    "Kidneys": {{ "hydration": -1.0, "electrolyteBalance": 0.0, "ureaClearance": 0.0, "toxicityLoad": -0.5 }},
+    "Endocrine": {{ "insulinSensitivity": 0.1, "thyroidFunction": 0.0, "estrogenTestosteroneRatio": 0.0 }},
+    "Nervous": {{ "focusLevel": 0.2, "moodStability": 0.1, "anxietyLevel": -0.5, "neuroFlexibility": 0.1 }}
+  }}
+}}
+```
+The `baseline_state` contains the initial organ metrics. The `recovery_rates` contains hourly recovery rates (positive = improves, negative = degrades) for each metric.
 
-Your response **MUST be a single JSON object and nothing else** (no Markdown, no extra text).
-+
-+Output structure depends on the flag `{should_initialize_body_simulator}`:
-+
-+1.  **If `{should_initialize_body_simulator}` is `true`**  
-+    Return a JSON object with **two top-level keys**:
-+    ```json
-+    {{
-+      "baseline_state": {{ ... }},      // absolute metrics for each organ
-+      "recovery_rates": {{ ... }}       // passive-recovery rate per metric (per hour or minute) percentage
-+    }}
-+    ```
-+
-+2.  **If `{should_initialize_body_simulator}` is `false`**  
-+    Return the **updated body state only** (same structure you have used so far):
-+    ```json
-+    {{
-+      "Brain": {{ ... }},
-+      "Heart": {{ ... }}
-+      // ... all other organs
-+    }}
-+    ```
-+
-+Do **not** wrap the JSON in triple back-ticks and do **not** add explanations.
-+For update calls the JSON must reflect all event-driven changes *and* passive recovery up to `"{current_utc_time}"`.
+**IF `{should_initialize_body_simulator}` is `false` (UPDATE):**
+Return the updated body state only (organ keys directly):
+```json
+{{
+  "Brain": {{ "stressLevel": 30.0, "serotonin": 60.0, ... }},
+  "Heart": {{ "bloodSugar": 85.0, ... }},
+  ...
+}}
+```
+
+**FINAL VALIDATION CHECKLIST BEFORE OUTPUTTING:**
+1. Check: Is `should_initialize_body_simulator` = true?
+   - YES → Your JSON MUST have "baseline_state" and "recovery_rates" as top-level keys
+   - NO → Your JSON should have organ names ("Brain", "Heart", etc.) as top-level keys
+2. Do NOT wrap JSON in triple backticks or markdown code blocks
+3. Do NOT include any text before or after the JSON
+4. For initialization (true), verify your output has BOTH keys: "baseline_state" AND "recovery_rates"
+5. For updates (false), verify your output has organ keys directly, NOT wrapped in "baseline_state"
 
 ---
+═══════════════════════════════════════════════════════════════════════════════
+⚠️ FINAL REMINDER BEFORE PROCESSING INPUT ⚠️
+═══════════════════════════════════════════════════════════════════════════════
+
+`should_initialize_body_simulator` = {should_initialize_body_simulator}
+
+If this is TRUE, your output JSON MUST start with:
+{{
+  "baseline_state": {{ ... }},
+  "recovery_rates": {{ ... }}
+}}
+
+If this is FALSE, your output JSON should start with:
+{{
+  "Brain": {{ ... }},
+  "Heart": {{ ... }},
+  ...
+}}
+
+DO NOT MIX THESE FORMATS. Check the value above and output accordingly.
+═══════════════════════════════════════════════════════════════════════════════
+
 INPUT DATA:
 
 User Event Description:

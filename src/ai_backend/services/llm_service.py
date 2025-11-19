@@ -237,6 +237,43 @@ class LLMService:
                     else:
                         return None
                 
+                # Check if LLM returned wrong format (body state directly instead of initialization format)
+                # If it has organ keys like "Brain", "Heart" but not "baseline_state", wrap it
+                organ_keys = {"Brain", "Heart", "Lungs", "Liver", "Stomach", "Intestines", "Kidneys", "Endocrine", "Nervous"}
+                has_organ_keys = any(key in initial_body_state_json for key in organ_keys)
+                
+                if "baseline_state" not in initial_body_state_json and has_organ_keys:
+                    print(f"Warning: LLM returned body state format instead of initialization format. Wrapping with default recovery rates for user {user_id}.")
+                    print(f"Response keys: {list(initial_body_state_json.keys())}")
+                    body_state = initial_body_state_json
+                    # Generate default recovery rates based on the body state structure
+                    default_recovery_rates = {}
+                    for organ_name, metrics in body_state.items():
+                        if isinstance(metrics, dict):
+                            default_recovery_rates[organ_name] = {}
+                            for metric_name in metrics.keys():
+                                # Default recovery rates (per hour)
+                                if "stress" in metric_name.lower() or "cortisol" in metric_name.lower():
+                                    default_recovery_rates[organ_name][metric_name] = -1.5
+                                elif "serotonin" in metric_name.lower() or "mood" in metric_name.lower():
+                                    default_recovery_rates[organ_name][metric_name] = 0.5
+                                elif "bloodSugar" in metric_name.lower() or "blood_sugar" in metric_name.lower():
+                                    default_recovery_rates[organ_name][metric_name] = -2.0
+                                elif "alcohol" in metric_name.lower():
+                                    default_recovery_rates[organ_name][metric_name] = -2.0
+                                elif "hydration" in metric_name.lower():
+                                    default_recovery_rates[organ_name][metric_name] = -1.0
+                                elif "inflammation" in metric_name.lower():
+                                    default_recovery_rates[organ_name][metric_name] = -0.3
+                                else:
+                                    default_recovery_rates[organ_name][metric_name] = 0.0
+                    
+                    initial_body_state_json = {
+                        "baseline_state": body_state,
+                        "recovery_rates": default_recovery_rates
+                    }
+                    print(f"Successfully wrapped body state with default recovery rates for user {user_id}")
+                
                 # Validate that required keys exist
                 if "baseline_state" not in initial_body_state_json:
                     print(f"Error: Body simulator LLM response missing 'baseline_state' for user {user_id}. Response: {initial_body_state_json}")
