@@ -9,21 +9,25 @@ class ConversationGraphState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], operator.add]
     user_input: str
     system_overview: str
-    retrieved_rag_context: str
+    conversation_summary: str
     persistent_health_data: str
     current_ai_response: str
     local_timestamp: str
     event_time_offset: int
     classification_type: str
     classification_guide: str
+    language: str
 
 def prepare_and_add_user_message_node(state: ConversationGraphState) -> ConversationGraphState:
     """
     Adds the current user_input from the state as a HumanMessage 
     to be appended to the messages list.
     """
+    updated_messages: List[BaseMessage] = list(state.get("messages", []))
+    updated_messages.append(HumanMessage(content=state.get("user_input", "")))
     return {
-        "messages": [HumanMessage(content=state["user_input"])]
+        **state,
+        "messages": updated_messages,
     }
 
 async def call_llm_node(state: ConversationGraphState, config: RunnableConfig, main_chat_llm_chain: Runnable) -> ConversationGraphState:
@@ -34,15 +38,16 @@ async def call_llm_node(state: ConversationGraphState, config: RunnableConfig, m
     """
     
     chain_input = {
-        "chat_history": state["messages"],
-        "system_overview": state["system_overview"],
-        "retrieved_rag_context": state["retrieved_rag_context"],
-        "persistent_health_data": state["persistent_health_data"],
-        "user_input": state["user_input"],
-        "local_timestamp": state["local_timestamp"],
-        "event_time_offset": state["event_time_offset"],
-        "classification_type": state["classification_type"],
-        "classification_guide": state["classification_guide"],
+        "chat_history": state.get("messages", []),
+        "system_overview": state.get("system_overview", ""),
+        "conversation_summary": state.get("conversation_summary", ""),
+        "persistent_health_data": state.get("persistent_health_data", ""),
+        "user_input": state.get("user_input", ""),
+        "local_timestamp": state.get("local_timestamp", ""),
+        "event_time_offset": state.get("event_time_offset", 0),
+        "classification_type": state.get("classification_type", "AMBIGUOUS_INPUT"),
+        "classification_guide": state.get("classification_guide", ""),
+        "language": state.get("language", "en"),
     }
     
     ai_response_content = ""

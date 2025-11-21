@@ -2,6 +2,7 @@ import datetime
 import json
 import asyncio
 import functools
+import time
 import redis
 
 from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
@@ -73,6 +74,9 @@ class LLMService:
         workflow.add_edge("prepare_and_add_user_message", "call_llm")
         workflow.add_edge("call_llm", END)
         self.conversational_graph = workflow.compile()
+        self.session_history_cache: Dict[str, List[Dict[str, Any]]] = {}
+        self.session_history_cache_limit = 12
+        self._session_history_lock = asyncio.Lock()
 
         # ── 🆕  빠르고 저렴한 분류용 LLM + 체인 ----------------------------
         self.classifier_llm = ChatOpenAI(
@@ -463,6 +467,71 @@ class LLMService:
             add_event(redis_cli, user_id, event)
 
 
+    def _session_cache_key(self, user_id: str, session_id: Optional[str]) -> str:
+        return f"{user_id}:{session_id or 'default'}"
+
+    async def _get_or_load_session_history(
+        self,
+        user_id: str,
+        session_id: Optional[str],
+    ) -> List[Dict[str, Any]]:
+        key = self._session_cache_key(user_id, session_id)
+        cached = self.session_history_cache.get(key)
+        if cached:
+            return [dict(item) for item in cached]
+
+        history_from_db = await self.chat_service.get_chat_history_for_session(
+            user_id=user_id,
+            session_id=session_id,
+            limit=self.session_history_cache_limit,
+        )
+
+        chronological = list(reversed(history_from_db))
+        trimmed: List[Dict[str, Any]] = []
+        for entry in chronological[-self.session_history_cache_limit :]:
+            message_text = entry.get("message")
+            if not message_text:
+                continue
+            trimmed.append(
+                {
+                    "is_user": entry.get("is_user", False),
+                    "message": message_text,
+                }
+            )
+
+        async with self._session_history_lock:
+            self.session_history_cache[key] = trimmed
+
+        return [dict(item) for item in trimmed]
+
+    async def _append_session_history_entries(
+        self,
+        user_id: str,
+        session_id: Optional[str],
+        entries: List[Dict[str, Any]],
+    ) -> None:
+        if not entries:
+            return
+
+        key = self._session_cache_key(user_id, session_id)
+        async with self._session_history_lock:
+            history = list(self.session_history_cache.get(key, []))
+            for entry in entries:
+                message_text = entry.get("message")
+                if not message_text:
+                    continue
+                history.append(
+                    {
+                        "is_user": entry.get("is_user", False),
+                        "message": message_text,
+                    }
+                )
+            if len(history) > self.session_history_cache_limit:
+                history = history[-self.session_history_cache_limit :]
+            self.session_history_cache[key] = history
+
+
+
     async def generate_contextual_health_response(
         self,
         user_id: str,
@@ -476,31 +545,36 @@ class LLMService:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 input_type = classification.get("type", "AMBIGUOUS_INPUT")
                 guide = CLASSIFICATION_GUIDES.get(input_type, "")
-                if await ChatUtils.is_prompt_attack(request.message):
+
+                prompt_attack = await ChatUtils.is_prompt_attack(request.message)
+                if prompt_attack:
+                    print("Prompt attack detected; request blocked.")
                     return
 
-                history_from_db: List[Dict[str, Any]] = await self.chat_service.get_chat_history(user_id, limit=50)
-                initial_messages:List[ChatMessage] = []
-                for msg in reversed(history_from_db):
-                    if msg.get('is_user'):
-                        initial_messages.append(HumanMessage(content=msg['message']))
+                history_records = await self._get_or_load_session_history(
+                    user_id=user_id,
+                    session_id=request.session_id,
+                )
+
+                initial_messages: List[ChatMessage] = []
+                for msg in history_records:
+                    message_text = msg.get("message")
+                    if not message_text:
+                        continue
+                    if msg.get("is_user"):
+                        initial_messages.append(HumanMessage(content=message_text))
                     else:
-                        initial_messages.append(AIMessage(content=msg['message']))
+                        initial_messages.append(AIMessage(content=message_text))
 
                 system_overview_text = HEALTH_ASSISTANT_PROMPT 
                 memorized_data = await self.chat_service.get_memorized_data(user_id)
                 persistent_health_data_str = json.dumps(memorized_data, indent=2) if memorized_data else "{}"
-                retrieved_context_docs = self.chat_service.get_retrieval_context(user_id, request.message)
-                rag_context_text = "\n".join([doc.page_content for doc in retrieved_context_docs])
-                if not rag_context_text:
-                    rag_context_text = "No specific information retrieved from knowledge base for this query."
 
                 initial_graph_state: ConversationGraphState = {
                     "messages": initial_messages,
                     "user_input": request.message,
                     "system_overview": system_overview_text,
                     "language": language,
-                    "retrieved_rag_context": rag_context_text,
                     "persistent_health_data": persistent_health_data_str,
                     "local_timestamp": request.client_local_timestamp_iso,
                     "event_time_offset": request.chat_offset,
@@ -524,28 +598,30 @@ class LLMService:
                 ai_text = (accumulated_final_ai_response or "").strip()
                 print(f"QUESTION GENERATOR: DEBUG: AI_TEXT(len={len(ai_text)}): {ai_text}")
 
-                tag = await self.llm_generate_question_tag(ai_text)
-                print(f"QUESTION GENERATOR: DEBUG: TAG: {tag}")
+                async def tracking_pipeline():
+                    try:
+                        tag_inner = await self.llm_generate_question_tag(ai_text, language)
+                        print(f"QUESTION GENERATOR: DEBUG: TAG: {tag_inner}")
+                        if not tag_inner:
+                            return
+                        questions = await self.get_or_generate_tracking_by_tag(
+                            user_id=user_id,
+                            question_tag=tag_inner,
+                            language=language,
+                            max_questions="2",
+                            options_per_question="3",
+                            goal_focus=tag_inner,
+                            session_id=request.session_id,
+                            related_text=ai_text,
+                            prefer_existing=False,
+                        )
+                        count = len(questions or [])
+                        payload = {"event": "tracking_questions_ready", "tag": tag_inner, "count": count}
+                        print(f"QUESTION GENERATOR: DEBUG: Tracking payload {payload}")
+                    except Exception as tracking_error:
+                        print(f"[tracking_pipeline] error: {tracking_error}")
 
-                if tag:
-
-                    yield "\n" + json.dumps({
-                        "event": "tracking_questions_generating",
-                    }) + "\n"
-                    questions = await self.get_or_generate_tracking_by_tag(
-                        user_id=user_id,
-                        question_tag=tag,         
-                        language=language,
-                        max_questions="2",
-                        options_per_question="3",
-                        goal_focus=tag,
-                        session_id=request.session_id,
-                        related_text=ai_text,
-                        prefer_existing=False,
-                    )
-                    count = len(questions or [])
-                    payload = {"event": "tracking_questions_ready", "tag": tag, "count": count}
-                    yield "\n" + json.dumps(payload) + "\n"
+                asyncio.create_task(tracking_pipeline())
 
                 user_message_dto = ChatMessageDTO(
                     user_id=user_id,
@@ -572,6 +648,16 @@ class LLMService:
                 if not accumulated_final_ai_response: 
                  print(f"Warning: No AI response was accumulated for user {user_id} on use: {request.message}")
                  pass
+                new_history_entries = [{"is_user": True, "message": request.message}]
+                if accumulated_final_ai_response:
+                    new_history_entries.append(
+                        {"is_user": False, "message": accumulated_final_ai_response}
+                    )
+                await self._append_session_history_entries(
+                    user_id=user_id,
+                    session_id=request.session_id,
+                    entries=new_history_entries,
+                )
             
             except Exception as e:
                 print(f"Error in stream_main_response_with_interactive_logic for user {user_id}: {str(e)}")
@@ -581,13 +667,13 @@ class LLMService:
     async def classify_user_input(self, user_input: str, language: str = "en") -> Dict[str, Any]:
         """
         Return dict like:
-        { "type": "HABIT_UPDATE", "needs_follow_up": False, "follow_up_question": "" }
+        { "type": "HABIT_UPDATE", "needs_follow_up": False }
         """
         try:
             result = await self.chat_divider_chain.ainvoke({"user_input": user_input, "language": language})
             if isinstance(result, dict):
                 return result
-            return json.loads(result)  # fallback
+            return json.loads(result) 
         except Exception as e:
             print(f"Classifier error: {e}")
             return {"type": "AMBIGUOUS_INPUT", "needs_follow_up": False}
@@ -688,7 +774,7 @@ class LLMService:
                 effective_tag = goal_focus.strip()
             else:
                 try:
-                    effective_tag = await self.llm_generate_question_tag((related_text or "").strip())
+                    effective_tag = await self.llm_generate_question_tag((related_text or "").strip(), language=language)
                 except Exception as _:
                     effective_tag = None
 
@@ -825,9 +911,9 @@ class LLMService:
                 best_tag = tag
         return best_tag if best_score >= 0.34 else None
 
-    async def llm_generate_question_tag(self, user_input: str) -> str | None:
+    async def llm_generate_question_tag(self, user_input: str, language: str = "en") -> str | None:
         try:
-            res = await self.question_tagifier_chain.ainvoke({"user_input": user_input})
+            res = await self.question_tagifier_chain.ainvoke({"user_input": user_input, "language": language})
             if isinstance(res, dict):
                 tag = (res or {}).get("question_tag")
                 if isinstance(tag, str) and tag.strip():

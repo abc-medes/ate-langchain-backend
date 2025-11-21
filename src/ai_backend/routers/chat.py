@@ -1,6 +1,7 @@
 # src/ai_backend/routers/chat.py
 
 import asyncio
+import time
 
 import redis
 from fastapi import Body
@@ -29,18 +30,18 @@ supabase_client_singleton.postgrest.auth(SUPABASE_PRIVATE_KEY)
 
 try:
     # prod
-    redis_client_singleton = redis.from_url(
-            REDIS_URL,
-            decode_responses=True,
-            health_check_interval=30
-    )
-    # local
-    # redis_client_singleton = redis.Redis(
-    #     host=REDIS_HOST,
-    #     port=int(REDIS_PORT),
-    #     decode_responses=True,     
-    #     health_check_interval=30   
+    # redis_client_singleton = redis.from_url(
+    #         REDIS_URL,
+    #         decode_responses=True,
+    #         health_check_interval=30
     # )
+    # local
+    redis_client_singleton = redis.Redis(
+        host=REDIS_HOST,
+        port=int(REDIS_PORT),
+        decode_responses=True,     
+        health_check_interval=30   
+    )
     redis_client_singleton.ping()
 except Exception as e:
     print(f"FATAL: Could not initialize redis client. {e}")
@@ -91,7 +92,6 @@ llm_service_singleton = LLMService(
     user_question_binding_service=user_question_binding_service_singleton
 )
 
-
 @router.post("/generate/chat-reply")
 async def generate_health_chat(
     request: ChatMessage,
@@ -103,37 +103,40 @@ async def generate_health_chat(
     try:
         await AuthService.verify_user_access(user_id)
         # 1️⃣  분류
-        classification = await llm_service_singleton.classify_user_input(request.message, language=(accept_language or "en"))
-
-
-        # 2️⃣  스트리밍 응답
-        stream = llm_service_singleton.generate_contextual_health_response(
-            user_id=user_id,
-            request=request,
-            classification=classification,
+        classification = await llm_service_singleton.classify_user_input(
+            request.message,
             language=(accept_language or "en"),
         )
 
+        # 2️⃣  스트리밍 응답
+        async def response_stream():
+            try:
+                async for chunk in llm_service_singleton.generate_contextual_health_response(
+                    user_id=user_id,
+                    request=request,
+                    classification=classification,
+                    language=(accept_language or "en"),
+                ):
+                    yield chunk
+            finally:
+                asyncio.create_task(
+                    llm_service_singleton.generate_body_simulator_update(
+                        user_id=user_id,
+                        request=request,
+                        redis_cli=redis_cli,
+                        classification=classification,
+                        language=(accept_language or "en"),
+                    )
+                )
+                asyncio.create_task(
+                    llm_service_singleton.process_input_for_long_term_memory(
+                        user_id=user_id,
+                        user_input=request.message,
+                        local_timestamp_str=request.client_local_timestamp_iso,
+                    )
+                )
 
-        asyncio.create_task(
-            llm_service_singleton.generate_body_simulator_update(
-                user_id=user_id,
-                request=request,
-                redis_cli=redis_cli,
-                classification=classification,
-                language=(accept_language or "en"),
-            )
-        )
-
-        asyncio.create_task(
-            llm_service_singleton.process_input_for_long_term_memory(
-                user_id=user_id,
-                user_input=request.message,
-                local_timestamp_str=request.client_local_timestamp_iso,
-            )
-        )
-
-        return StreamingResponse(stream, media_type="text/plain")
+        return StreamingResponse(response_stream(), media_type="text/plain")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     

@@ -36,110 +36,32 @@ class ChatService:
         return match.group(1) if match else response_text
 
 
-    # def extract_food_names(food_input: str):
-    #     """
-    #     Extracts multiple food names from user input using regex.
-    #     Supports comma, space, and 'and' as separators.
-    #     """
-    #     food_names = re.split(r",|\band\b", food_input)
-    #     return [food.strip() for food in food_names if food.strip()]
+    async def get_chat_history_for_session(
+        self,
+        user_id: str,
+        session_id: str,
+        limit: int = 20,
+    ) -> List[Dict[str, Any]]:
+        """Retrieve recent chat history for a specific session."""
+        if not session_id:
+            return await self.get_chat_history(user_id, limit=limit)
 
-
-    # async def normalize_food_name(food_name: str):
-    #     """
-    #     Finds the best-matching food name in Supabase using fuzzy matching.
-    #     If a similar name exists (above 90% similarity), return it.
-    #     """
-    #     try:
-    #         response = await supabase_client.table("food_items").select("name").execute()
-
-    #         if not response.data:
-    #             return food_name  # If no existing data, return as is
-
-    #         existing_names = [food["name"] for food in response.data]
-
-    #         match_result = process.extractOne(food_name, existing_names)
-
-    #         if match_result:
-    #             best_match, score = match_result[:2]  # Extract first two values safely
-
-    #             if score >= 90:
-    #                 print(f"🔄 Normalizing '{food_name}' → '{best_match}' (Score: {score})")
-    #                 return best_match  # Return corrected name if confidence is high
-
-    #     except Exception as e:
-    #         print("🚨 Error in name normalization:", e)
-
-    #     return food_name  # If no match, return original
-
-
-    # # ✅ Store food data in Supabase
-    # def store_food_in_supabase(food_name: str, nutrition_data: dict):
-    #     """
-    #     Stores a food name and its dynamic nutrition data in Supabase as JSONB.
-    #     """
-    #     try:
-    #         normalized_name = normalize_food_name(food_name)
-
-    #         embedding_vector = embeddings.embed_query(normalized_name)  # Convert to vector
-
-    #         response = (
-    #             supabase_client.table("food_items")
-    #             .upsert(
-    #                 {
-    #                     "name": normalized_name,
-    #                     "nutrition": json.dumps(nutrition_data),  # Store as JSONB
-    #                     "embedding": embedding_vector,
-    #                 }
-    #             )
-    #             .execute()
-    #         )
-
-    #         print("✅ Successfully stored food data:", response)
-    #         return response
-    #     except Exception as e:
-    #         print("🚨 Error storing food in Supabase:", e)
-    #         return None
-
-
-    # # ✅ Search for food in Supabase using vector similarity
-    # async def search_foods_in_supabase(food_names: list, k=3, similarity_threshold=0.90):
-    #     """
-    #     Searches multiple food items in Supabase using vector similarity.
-    #     Returns a dictionary with food names as keys and their nutrition info.
-    #     """
-    #     results = {}
-
-    #     for food_name in food_names:
-    #         try:
-    #             normalized_name = await normalize_food_name(food_name)
-    #             query_embedding = embeddings.embed_query(
-    #                 normalized_name
-    #             )  # Convert to vector
-    #             response = supabase_client.rpc(
-    #                 "match_food", {"query_embedding": query_embedding, "match_count": k}
-    #             ).execute()
-
-    #             # Extract best matches
-    #             filtered_results = [
-    #                 food
-    #                 for food in response.data
-    #                 if food["similarity"] >= similarity_threshold
-    #             ]
-    #             sorted_results = sorted(
-    #                 filtered_results, key=lambda x: x["similarity"], reverse=True
-    #             )
-
-    #             # Store result in dictionary
-    #             results[normalized_name] = sorted_results[0] if sorted_results else None
-
-    #         except Exception as e:
-    #             print(f"🚨 Error searching '{normalized_name}' in Supabase:", e)
-    #             results[normalized_name] = None
-
-    #     return results
-
-
+        try:
+            response = (
+                self.supabase_client.table("chat_history")
+                .select("*")
+                .eq("user_id", user_id)
+                .eq("session_id", session_id)
+                .order("created_at", desc=True)
+                .limit(limit)
+                .execute()
+            )
+            return response.data or []
+        except Exception as e:
+            print(
+                f"Error retrieving chat history for user {user_id} session {session_id}: {e}"
+            )
+            return []
 
     async def get_chat_history(self, user_id: str, limit: int = 10) -> List[Dict[str, Any]]:
             """Retrieve recent chat history for a user."""
@@ -199,9 +121,9 @@ class ChatService:
                 "user_input_data": {},
                 "auto_detected_data": {},
                 "environmental_data": {},
-                "body_simulator_data": { # Ensure body_simulator_data key exists on initialization
+                "body_simulator_data": { 
                     "state": {},
-                    "last_updated_at": None # Or a very old placeholder date string
+                    "last_updated_at": None 
                 }
             }
             
@@ -248,235 +170,9 @@ class ChatService:
                 .maybe_single()\
                 .execute()
             
-            # If response.data is None or 'health_metrics' is not in response.data, return empty dict
             if not response.data or 'health_metrics' not in response.data:
                 return {} 
             return response.data['health_metrics']
         except Exception as e:
             print(f"Error fetching memorized data for user {user_id}: {str(e)}")
-            return {} # Return empty dict on error
-
-    # @staticmethod
-    # async def get_body_simulator_state(user_id: str) -> Optional[Dict[str, Any]]:
-    #     """
-    #     Retrieves the body simulator state and its last update timestamp for a user
-    #     from the 'health_metrics' table.
-    #     Returns a dict like {'state': <dict>, 'last_updated_at': <datetime_object>} or None.
-    #     """
-    #     try:
-    #         response = supabase_client.table('health_metrics')\
-    #             .select('health_metrics')\
-    #             .eq('user_id', user_id)\
-    #             .maybe_single()\
-    #             .execute()
-
-    #         if response.data and 'health_metrics' in response.data and response.data['health_metrics']:
-    #             health_metrics = response.data['health_metrics']
-    #             if 'body_simulator_data' in health_metrics and \
-    #                'state' in health_metrics['body_simulator_data'] and \
-    #                'last_updated_at' in health_metrics['body_simulator_data']:
-                    
-    #                 # Parse the ISO string timestamp back into a datetime object
-    #                 last_updated_at_str = health_metrics['body_simulator_data']['last_updated_at']
-    #                 # Ensure last_updated_at is timezone-aware (UTC)
-    #                 last_updated_at_dt = datetime.fromisoformat(last_updated_at_str.replace('Z', '+00:00'))
-    #                 if last_updated_at_dt.tzinfo is None:
-    #                     last_updated_at_dt = last_updated_at_dt.replace(tzinfo=timezone.utc)
-                        
-    #                 return {
-    #                     'state': health_metrics['body_simulator_data']['state'],
-    #                     'last_updated_at': last_updated_at_dt
-    #                 }
-    #         return None  # No data, no health_metrics, or no body_simulator_data
-    #     except Exception as e:
-    #         print(f"Error retrieving body simulator state for user {user_id}: {str(e)}")
-    #         return None
-
-    # @staticmethod
-    # async def store_body_simulator_state(user_id: str, state: Dict[str, Any], timestamp: datetime) -> None:
-    #     """
-    #     Stores the body simulator state and its update timestamp into the 'health_metrics' table
-    #     under a 'body_simulator_data' key.
-    #     """
-    #     try:
-    #         # Ensure timestamp is timezone-aware and in UTC for consistent storage
-    #         if timestamp.tzinfo is None:
-    #             aware_timestamp = timestamp.replace(tzinfo=timezone.utc)
-    #         else:
-    #             aware_timestamp = timestamp.astimezone(timezone.utc)
-            
-    #         timestamp_str = aware_timestamp.isoformat()
-
-    #         # Fetch existing health_metrics or initialize if not present
-    #         response = supabase_client.table('health_metrics')\
-    #             .select('health_metrics')\
-    #             .eq('user_id', user_id)\
-    #             .maybe_single()\
-    #             .execute()
-
-    #         current_health_metrics = {}
-    #         if response.data and 'health_metrics' in response.data and response.data['health_metrics']:
-    #             current_health_metrics = response.data['health_metrics']
-            
-    #         # Ensure the main keys exist
-    #         if 'user_input_data' not in current_health_metrics:
-    #             current_health_metrics['user_input_data'] = {}
-    #         if 'auto_detected_data' not in current_health_metrics:
-    #             current_health_metrics['auto_detected_data'] = {}
-    #         if 'environmental_data' not in current_health_metrics:
-    #             current_health_metrics['environmental_data'] = {}
-
-    #         # Add or update body_simulator_data
-    #         current_health_metrics['body_simulator_data'] = {
-    #             'state': state,
-    #             'last_updated_at': timestamp_str # Store as ISO string
-    #         }
-            
-    #         # Upsert the entire health_metrics object
-    #         # Note: Supabase upsert requires a primary key or unique constraint to be defined
-    #         # Assuming 'user_id' is the primary key for 'health_metrics' table
-    #         upsert_response = supabase_client.table('health_metrics')\
-    #             .update({
-    #                 'health_metrics': current_health_metrics,
-    #                 'updated_at': datetime.now(timezone.utc).isoformat() # Update the main row's updated_at
-    #             })\
-    #             .eq('user_id', user_id)\
-    #             .execute()
-            
-    #         if upsert_response.data:
-    #             print(f"Successfully stored body simulator state for user {user_id}")
-    #         else:
-    #             print(f"Warning/Error: Storing body simulator state for user {user_id} did not return data. Response: {upsert_response}")
-
-
-    #     except Exception as e:
-    #         print(f"Error storing body simulator state for user {user_id}: {str(e)}")
-    
-    async def create_chat_room_for_user(self, user_id: str) -> dict:
-        """
-        Creates a chat room for a user after onboarding completion.
-        If a room already exists, it returns the existing one.
-        """
-        try:
-            
-            # First check if room exists
-            response = self.supabase_client.table("chat_rooms")\
-                .select("*")\
-                .eq("user_id", user_id)\
-                .maybe_single()\
-                .execute()
-            
-
-            if response and response.data:
-                print(f"Found existing room: {response.data}")
-                return response.data
-
-            # If no room exists, create new one
-            new_room = {
-                "user_id": user_id,
-                "created_at": ChatService.now
-            }
-            
-
-            insert_response = self.supabase_client.table("chat_rooms")\
-                .insert(new_room)\
-                .execute()
-            
-            if not insert_response or not insert_response.data:
-                return None
-
-            created_room = insert_response.data[0]
-
-            existing_health_assistant_prompt = self.supabase_client.table("vector_contexts")\
-                .select("content", "embedding")\
-                .eq("type", "system_prompt")\
-                .eq("source", "system_shared")\
-                .maybe_single()\
-                .execute()
-            
-            existing_body_simulator_prompt = self.supabase_client.table("vector_contexts")\
-                .select("content", "embedding")\
-                .eq("type", "system_prompt")\
-                .eq("source", "system_shared")\
-                .maybe_single()\
-                .execute()
-            
-            embedding_health_assistant_vector = None
-            embedding_body_simulator_vector = None
-            
-            if existing_health_assistant_prompt and existing_health_assistant_prompt.data:
-                embedding_health_assistant_vector = existing_health_assistant_prompt.data["embedding"]
-            else:
-                embedding_health_assistant_vector = embeddings.embed_query(HEALTH_ASSISTANT_PROMPT)
-
-            if existing_body_simulator_prompt and existing_body_simulator_prompt.data:
-                embedding_body_simulator_vector = existing_body_simulator_prompt.data["embedding"]
-            else:
-                embedding_body_simulator_vector = embeddings.embed_query(BODY_SIMULATOR_PROMPT_STR)
-               
-            vector_health_assistant_data = {
-                "user_id": user_id,
-                "chat_room_id": created_room["id"],
-                "content": HEALTH_ASSISTANT_PROMPT,
-                "embedding": embedding_health_assistant_vector,
-                "type": "system_prompt",
-                "source": "system",
-                "importance": "high",
-                "confidence": 1.0,
-                "created_at": ChatService.now
-            }
-
-            vector_data_body_simulator = {
-                "user_id": user_id,
-                "chat_room_id": created_room["id"],
-                "content": BODY_SIMULATOR_PROMPT_STR,
-                "embedding": embedding_body_simulator_vector,
-                "type": "system_prompt",
-                "source": "system",
-                "importance": "high",
-                "confidence": 1.0,
-                "created_at": ChatService.now
-            }
-
-            supabase_client.table("vector_contexts")\
-                .insert(vector_health_assistant_data)\
-                .execute()
-            
-            supabase_client.table("vector_contexts")\
-                .insert(vector_data_body_simulator)\
-                .execute()
-
-            return created_room
-        except Exception as e:
-            print(f"Error creating chat room for user {user_id}: {str(e)}")
-            return None
-    
-    def get_retrieval_context(self, user_id: str, query: str, k: int = 5) -> List[Document]:
-        # DEV
-        return []
-        # """
-        # Uses vector similarity to fetch top context chunks for a user.
-        # """
-        # query_vector = embeddings.embed_query(query)
-
-        # response = self.supabase_client.rpc("match_vectors_filtered", {
-        #     "query_embedding": query_vector,
-        #     "match_count": k,
-        #     "filter_user_id": user_id
-        # }).execute()
-
-        # if not response or not response.data:
-        #     return []
-
-        # return [
-        #     Document(
-        #         page_content=item["content"],
-        #         metadata={
-        #             "type": item.get("type"),
-        #             "topic": item.get("topic"),
-        #             "importance": item.get("importance"),
-        #             "similarity": item.get("similarity"),
-        #         }
-        #     )
-        #     for item in response.data
-        # ]
+            return {} 

@@ -22,8 +22,6 @@ CHAT_DIVIDER_PROMPT_STR = """
     Respond in JSON:
     {{
         "type": "...",
-        "needs_follow_up": true/false,
-        "follow_up_question": "..." (if needed)
     }}
 """
 
