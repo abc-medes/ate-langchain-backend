@@ -30,18 +30,18 @@ supabase_client_singleton.postgrest.auth(SUPABASE_PRIVATE_KEY)
 
 try:
     # prod
-    redis_client_singleton = redis.from_url(
-            REDIS_URL,
-            decode_responses=True,
-            health_check_interval=30
-    )
-    # local
-    # redis_client_singleton = redis.Redis(
-    #     host=REDIS_HOST,
-    #     port=int(REDIS_PORT),
-    #     decode_responses=True,     
-    #     health_check_interval=30   
+    # redis_client_singleton = redis.from_url(
+    #         REDIS_URL,
+    #         decode_responses=True,
+    #         health_check_interval=30
     # )
+    # local
+    redis_client_singleton = redis.Redis(
+        host=REDIS_HOST,
+        port=int(REDIS_PORT),
+        decode_responses=True,     
+        health_check_interval=30   
+    )
     redis_client_singleton.ping()
 except Exception as e:
     print(f"FATAL: Could not initialize redis client. {e}")
