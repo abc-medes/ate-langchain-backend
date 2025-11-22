@@ -598,30 +598,23 @@ class LLMService:
                 ai_text = (accumulated_final_ai_response or "").strip()
                 print(f"QUESTION GENERATOR: DEBUG: AI_TEXT(len={len(ai_text)}): {ai_text}")
 
-                async def tracking_pipeline():
-                    try:
-                        tag_inner = await self.llm_generate_question_tag(ai_text, language)
-                        print(f"QUESTION GENERATOR: DEBUG: TAG: {tag_inner}")
-                        if not tag_inner:
-                            return
-                        questions = await self.get_or_generate_tracking_by_tag(
-                            user_id=user_id,
-                            question_tag=tag_inner,
-                            language=language,
-                            max_questions="2",
-                            options_per_question="3",
-                            goal_focus=tag_inner,
-                            session_id=request.session_id,
-                            related_text=ai_text,
-                            prefer_existing=False,
-                        )
-                        count = len(questions or [])
-                        payload = {"event": "tracking_questions_ready", "tag": tag_inner, "count": count}
-                        print(f"QUESTION GENERATOR: DEBUG: Tracking payload {payload}")
-                    except Exception as tracking_error:
-                        print(f"[tracking_pipeline] error: {tracking_error}")
-
-                asyncio.create_task(tracking_pipeline())
+                tag = await self.llm_generate_question_tag(ai_text, language)
+                print(f"QUESTION GENERATOR: DEBUG: TAG: {tag}")
+                if tag:
+                    questions = await self.get_or_generate_tracking_by_tag(
+                        user_id=user_id,
+                        question_tag=tag,
+                        language=language,
+                        max_questions="2",
+                        options_per_question="3",
+                        goal_focus=tag,
+                        session_id=request.session_id,
+                        related_text=ai_text,
+                        prefer_existing=False,
+                    )
+                    count = len(questions or [])
+                    payload = {"event": "tracking_questions_ready", "tag": tag, "count": count}
+                    yield "\n" + json.dumps(payload) + "\n"
 
                 user_message_dto = ChatMessageDTO(
                     user_id=user_id,
