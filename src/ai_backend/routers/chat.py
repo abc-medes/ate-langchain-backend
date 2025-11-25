@@ -92,6 +92,27 @@ llm_service_singleton = LLMService(
     user_question_binding_service=user_question_binding_service_singleton
 )
 
+
+def purge_user_data(user_id: str) -> None:
+    """Delete user-related rows from all dependent tables before removing auth user."""
+    deletion_plan = [
+        ("chat_history", "user_id"),
+        ("chat_rooms", "user_id"),
+        ("health_metrics", "user_id"),
+        ("personal_insights", "user_id"),
+        ("product_recommendations", "user_id"),
+        ("user_body_baseline_recovery", "user_id"),
+        ("user_body_state_snapshots", "user_id"),
+        ("user_question_bindings", "user_id"),
+        ("profiles", "id"),
+    ]
+
+    for table, column in deletion_plan:
+        try: 
+            supabase_client_singleton.table(table).delete().eq(column, user_id).execute()
+        except Exception as e:
+            print(f"[delete_account] warning: failed to delete from {table}: {e}")
+
 @router.post("/generate/chat-reply")
 async def generate_health_chat(
     request: ChatMessage,
@@ -235,6 +256,19 @@ async def select_tracking_option(
         redis_cli=redis_cli,
     )
     return {"status": "ok", "applied_body_state": applied}
+
+
+@router.delete("/account")
+async def delete_account(
+    user_id: str = Depends(AuthService.verify_token),
+):
+    """
+    Permanently delete the authenticated user's Supabase Auth account.
+    """
+    await AuthService.verify_user_access(user_id)
+    purge_user_data(user_id)
+    await AuthService.delete_user(user_id)
+    return {"status": "deleted"}
 
 
 # @router.post("/generate/rag/product-data")

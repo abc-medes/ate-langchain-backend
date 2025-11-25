@@ -145,6 +145,20 @@ class AuthService:
             )
 
     @staticmethod
+    async def delete_user(user_id: str) -> bool:
+        """
+        Permanently delete a Supabase Auth user (requires service role key).
+        """
+        try:
+            supabase.auth.admin.delete_user(user_id)
+            return True
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to delete auth user: {str(e)}"
+            )
+
+    @staticmethod
     async def sign_out(user_id: str) -> bool:
         """
         Sign out the user by invalidating their session.
