@@ -323,9 +323,7 @@ class LLMService:
             try:
                 current_time_utc = datetime.datetime.now(datetime.timezone.utc)
                 local_timestamp = datetime.datetime.fromisoformat(request.client_local_timestamp_iso).isoformat() if request.client_local_timestamp_iso else current_time_utc.isoformat()
-                
-                if await ChatUtils.is_prompt_attack(request.message):
-                    return "I apologize, but I'm having trouble processing your request right now."
+        
 
                 raw_health_metrics_from_db = await self.chat_service.get_memorized_data(user_id)
                 if not isinstance(raw_health_metrics_from_db, dict): # Ensure it's a dict, default if not
