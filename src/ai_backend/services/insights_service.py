@@ -1,15 +1,15 @@
-import datetime
-import json
 import asyncio
-from typing import Dict, Any, Optional, List
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from langchain_core.output_parsers import JsonOutputParser
 from langchain_openai import ChatOpenAI
 from supabase import Client
-from datetime import datetime, timezone
-from langchain_core.output_parsers import JsonOutputParser
 
 from ai_backend.config import OPENAI_API_KEY
 from ai_backend.prompts.insights_generator import INSIGHT_GENERATOR_PROMPT_TEMPLATE
-import logging
 
 logger = logging.getLogger(__name__)
 

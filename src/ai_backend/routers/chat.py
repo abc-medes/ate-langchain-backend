@@ -1,29 +1,26 @@
 # src/ai_backend/routers/chat.py
 
 import asyncio
-import time
+import logging
+from typing import Optional
 
 import redis
-from fastapi import Body
-from supabase import create_client, Client
-from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL, REDIS_URL, REDIS_HOST, REDIS_PORT
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from fastapi.responses import StreamingResponse
+from supabase import create_client
+
+from ai_backend.config import REDIS_URL, SUPABASE_PRIVATE_KEY, SUPABASE_URL
 from ai_backend.models.chat_model import ChatMessage
 from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_profile_service import BodyProfileService
 from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.chat_service import ChatService
-from ai_backend.services.product_recommend_service import ProductRecommendService
-from ai_backend.services.llm_service import LLMService
 from ai_backend.services.insights_service import InsightService
+from ai_backend.services.llm_service import LLMService
+from ai_backend.services.product_recommend_service import ProductRecommendService
 from ai_backend.services.question_catalog_service import QuestionCatalogService
 from ai_backend.services.setting_service import SettingService
-from fastapi.responses import StreamingResponse
-from fastapi import APIRouter, Depends, HTTPException, Header
-from typing import Optional
-
 from ai_backend.services.user_question_binding_service import UserQuestionBindingService
-from ai_backend.utils.chat_utils import ChatUtils
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +159,7 @@ async def generate_health_chat(
 
         return StreamingResponse(response_stream(), media_type="text/plain")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
     
 
     
@@ -192,7 +189,7 @@ async def initialize_body_simulator(
 
     except Exception as e:
         logger.error(f"Error in initialize_body_simulator endpoint for user {user_id}: {str(e)}")
-        raise HTTPException(status_code=500, detail="An unexpected error occurred.")
+        raise HTTPException(status_code=500, detail="An unexpected error occurred.") from e
     
 @router.post("/memory/process")
 async def process_settings_or_memory(
@@ -214,7 +211,7 @@ async def process_settings_or_memory(
         )
         return {"status": "success", "result": result}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 @router.post("/create/tracking-questions")
 async def create_tracking_questions(

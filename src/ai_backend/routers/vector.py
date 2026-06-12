@@ -1,7 +1,7 @@
-from ai_backend.services.chat_service import ChatService
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from ai_backend.services.chat_service import ChatService
 
 router = APIRouter()
 

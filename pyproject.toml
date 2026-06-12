@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-backend"
+version = "0.1.0"
+description = "ATE — AI health companion backend (LangChain + FastAPI)"
+requires-python = ">=3.12"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+src = ["src"]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+# A pragmatic starter set: pyflakes (F), pycodestyle errors (E), import
+# sorting (I), and a few bug-prone-pattern checks (B).
+select = ["E", "F", "I", "B"]
+ignore = [
+    "E501",  # line length handled by formatter / not enforced yet
+    "B008",  # FastAPI relies on `Depends()`/`Body()` in argument defaults
+]

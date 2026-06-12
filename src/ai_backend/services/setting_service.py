@@ -1,7 +1,7 @@
-from typing import Dict, Any, Optional
-from datetime import datetime, timezone
-from supabase import Client
 import logging
+from typing import Any, Dict
+
+from supabase import Client
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ class SettingService:
             
             prefs['ai_settings'].update({k: v for k, v in (new_settings or {}).items() if v is not None})
                         
-            response = self.db_client.table('profiles')\
+            self.db_client.table('profiles')\
                 .update({'preferences': prefs})\
                 .eq('id', user_id)\
                 .execute()

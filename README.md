@@ -141,6 +141,21 @@ curl -X POST http://localhost:8080/api/vector/query/ \
   -d '{"prompt": "Kimchi"}'
 ```
 
+## 🧪 Testing & Quality
+
+Core domain logic (health scoring, body-simulator recovery rates, config
+validation) is covered by a fast, dependency-light test suite. The tested
+modules are pure, so the suite runs without any LLM, Supabase, or Redis access.
+
+```bash
+pip install -r requirements-dev.txt
+ruff check src tests     # lint
+pytest                   # unit tests
+```
+
+CI (GitHub Actions) runs lint + tests on every push and pull request — see
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
 ## 🗺️ Roadmap
 
 - Portion-aware nutrition estimation (function-calling + per-serving weights)

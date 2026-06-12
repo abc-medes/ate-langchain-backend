@@ -1,7 +1,9 @@
 # /Users/home/Developer/ate-langchain-backend/src/ai_backend/services/user_question_binding_service.py
-from typing import Optional, Dict, Any, List
-from supabase import Client
 from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from supabase import Client
+
 
 class UserQuestionBindingService:
     TABLE = "user_question_bindings"

@@ -1,17 +1,13 @@
+import logging
 import re
-import json
 from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
+from langchain_community.vectorstores import SupabaseVectorStore
+from langchain_openai import OpenAIEmbeddings
 from langsmith import Client
 
-from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_STR
-from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
-from langchain_core.documents import Document
-from langchain_openai import OpenAIEmbeddings, ChatOpenAI
-from langchain_community.vectorstores import SupabaseVectorStore
-from typing import List, Dict, Any, Optional
 from ai_backend.models.chat_model import ChatMessageDTO
-import logging
 
 logger = logging.getLogger(__name__)
 

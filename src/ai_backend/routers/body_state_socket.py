@@ -1,14 +1,16 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, Query
-import asyncio, redis
+import asyncio
+import logging
 
-from ai_backend.redis.snapshot import get_snapshot
+import redis
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+
 from ai_backend.redis.event_queue import update_user_state
+from ai_backend.redis.snapshot import get_snapshot
+from ai_backend.routers.chat import get_body_simulator_service, get_chat_service, get_insight_service, get_redis_client
 from ai_backend.services.auth_service import AuthService
 from ai_backend.services.body_simulator_service import BodySimulatorService
-from ai_backend.services.insights_service import InsightService
 from ai_backend.services.chat_service import ChatService
-from ai_backend.routers.chat import get_body_simulator_service, get_redis_client, get_insight_service, get_chat_service
-import logging
+from ai_backend.services.insights_service import InsightService
 
 logger = logging.getLogger(__name__)
 

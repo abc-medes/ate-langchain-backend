@@ -1,8 +1,10 @@
-from redis import Redis
 import json
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
+
+from redis import Redis
 
 from ai_backend.utils.health_score import calculate_overall_health_score
+
 
 def set_snapshot(redis_cli: Redis, user_id: str, body_state: Dict[str, Any]) -> None:
     """Store the latest body_state and its computed health_score in Redis."""

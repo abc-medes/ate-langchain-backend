@@ -1,6 +1,8 @@
 # /Users/home/Developer/ate-langchain-backend/src/ai_backend/models/tracking_question_models.py
-from pydantic import BaseModel, Field
-from typing import Optional, List, Literal, Dict, Any
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel
+
 
 class DataCapture(BaseModel):
     type: Literal["trend"]

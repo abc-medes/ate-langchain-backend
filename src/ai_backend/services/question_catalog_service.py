@@ -1,7 +1,10 @@
 # /Users/home/Developer/ate-langchain-backend/src/ai_backend/services/question_catalog_service.py
-from typing import Optional, Dict, Any, List
+from typing import Any, Dict, List, Optional
+
 from supabase import Client
+
 from ai_backend.models.tracking_question_models import TrackingQuestion, TrackingQuestionBatch
+
 
 class QuestionCatalogService:
     TABLE = "llm_questions"

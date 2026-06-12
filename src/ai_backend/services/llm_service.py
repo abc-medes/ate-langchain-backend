@@ -1,47 +1,49 @@
-import datetime
-import json
 import asyncio
+import datetime
 import functools
-import time
-import redis
+import json
+import logging
+from typing import Any, AsyncIterator, Dict, List, Optional
 
-from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
+import redis
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
+from langchain_core.runnables import RunnableConfig
+from langchain_openai import ChatOpenAI
+from langgraph.graph import END, START, StateGraph
+from langsmith import trace
+
+from ai_backend.config import OPENAI_API_KEY
+from ai_backend.graphs.conversation_graph import (
+    ConversationGraphState,
+    call_llm_node,
+    prepare_and_add_user_message_node,
+)
 from ai_backend.models.chat_model import ChatMessage, ChatMessageDTO
+from ai_backend.models.response_model import (
+    AISettingsResponse,
+    ErrorResponse,
+    IgnoredResponse,
+    SettingsOrMemoryResponse,
+)
 from ai_backend.models.tracking_question_models import TrackingQuestionBatch
 from ai_backend.prompts.ai_settings import AI_SETTINGS_PROMPT_TEMPLATE
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.chat_divider import CHAT_DIVIDER_PROMPT_TEMPLATE
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
 from ai_backend.prompts.main_chat_template import CLASSIFICATION_GUIDES, MAIN_CHAT_PROMPT_TEMPLATE
-from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.question_generator import TRACKING_QUESTION_GENERATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.question_tagifier import QUESTION_TAGIFIER_PROMPT_TEMPLATE
 from ai_backend.prompts.settings_or_memory_router import SETTINGS_OR_MEMORY_ROUTER_PROMPT_TEMPLATE
 from ai_backend.prompts.symptom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
-from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.redis.event_queue import add_event
-from ai_backend.services.question_catalog_service import QuestionCatalogService
-from ai_backend.services.user_question_binding_service import UserQuestionBindingService
-from ai_backend.utils.chat_utils import ChatUtils
-from ai_backend.config import OPENAI_API_KEY
-from typing import  AsyncIterator, Optional, List, Dict, Any
-from langsmith import trace
-from langchain_openai import ChatOpenAI
-from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
-from langchain_core.messages import HumanMessage, AIMessage
-from langgraph.graph import StateGraph, START, END
-from langchain_core.runnables import RunnableConfig
+from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.services.insights_service import InsightService
 from ai_backend.services.setting_service import SettingService
-from ai_backend.models.response_model import (
-    SettingsOrMemoryResponse,
-    AISettingsResponse,
-    LongTermMemoryResponse,
-    IgnoredResponse,
-    ErrorResponse
-)
-import logging
+from ai_backend.utils.body_simulator import default_recovery_rates, has_organ_keys
+from ai_backend.utils.chat_utils import ChatUtils
 
 logger = logging.getLogger(__name__)
 
@@ -246,40 +248,15 @@ class LLMService:
                 
                 # Check if LLM returned wrong format (body state directly instead of initialization format)
                 # If it has organ keys like "Brain", "Heart" but not "baseline_state", wrap it
-                organ_keys = {"Brain", "Heart", "Lungs", "Liver", "Stomach", "Intestines", "Kidneys", "Endocrine", "Nervous"}
-                has_organ_keys = any(key in initial_body_state_json for key in organ_keys)
-                
-                if "baseline_state" not in initial_body_state_json and has_organ_keys:
-                    logger.warning(f"Warning: LLM returned body state format instead of initialization format. Wrapping with default recovery rates for user {user_id}.")
-                    logger.info(f"Response keys: {list(initial_body_state_json.keys())}")
+                if "baseline_state" not in initial_body_state_json and has_organ_keys(initial_body_state_json):
+                    logger.warning("LLM returned a raw body state instead of the initialization format; wrapping with default recovery rates for user %s.", user_id)
+                    logger.info("Response keys: %s", list(initial_body_state_json.keys()))
                     body_state = initial_body_state_json
-                    # Generate default recovery rates based on the body state structure
-                    default_recovery_rates = {}
-                    for organ_name, metrics in body_state.items():
-                        if isinstance(metrics, dict):
-                            default_recovery_rates[organ_name] = {}
-                            for metric_name in metrics.keys():
-                                # Default recovery rates (per hour)
-                                if "stress" in metric_name.lower() or "cortisol" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -1.5
-                                elif "serotonin" in metric_name.lower() or "mood" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = 0.5
-                                elif "bloodSugar" in metric_name.lower() or "blood_sugar" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -2.0
-                                elif "alcohol" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -2.0
-                                elif "hydration" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -1.0
-                                elif "inflammation" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -0.3
-                                else:
-                                    default_recovery_rates[organ_name][metric_name] = 0.0
-                    
                     initial_body_state_json = {
                         "baseline_state": body_state,
-                        "recovery_rates": default_recovery_rates
+                        "recovery_rates": default_recovery_rates(body_state),
                     }
-                    logger.info(f"Successfully wrapped body state with default recovery rates for user {user_id}")
+                    logger.info("Successfully wrapped body state with default recovery rates for user %s", user_id)
                 
                 # Validate that required keys exist
                 if "baseline_state" not in initial_body_state_json:
@@ -787,7 +764,7 @@ class LLMService:
             raw = await self.tracking_questions_chain.ainvoke(payload)
             try:
                 parsed = json.loads(raw)
-            except Exception as e:
+            except Exception:
                 return []
 
             qs = parsed.get("questions", [])

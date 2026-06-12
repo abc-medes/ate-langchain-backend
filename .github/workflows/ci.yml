@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install lint & test tooling
+        # The unit-tested modules are pure (no LLM/Supabase/Redis I/O), so the
+        # heavy runtime dependencies are not required to run the test suite.
+        run: pip install ruff==0.8.4 pytest==8.3.4 python-dotenv==1.0.1
+
+      - name: Lint (ruff)
+        run: ruff check src tests
+
+      - name: Test (pytest)
+        run: pytest

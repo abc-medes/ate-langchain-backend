@@ -1,15 +1,14 @@
 import asyncio
+import logging
 import time
-import json
-from datetime import datetime, timezone, timedelta
-from typing import Dict, Any, Optional, List
-from fastapi import Depends
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
 import redis
 from supabase import Client
 
-from ai_backend.redis.snapshot import get_snapshot, set_snapshot
+from ai_backend.redis.snapshot import get_snapshot
 from ai_backend.utils.health_score import calculate_overall_health_score
-import logging
 
 logger = logging.getLogger(__name__)
 

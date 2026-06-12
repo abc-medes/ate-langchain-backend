@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
 import asyncio
-from typing import Dict, Any, Optional
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from supabase import Client
-import logging
 
 logger = logging.getLogger(__name__)
 

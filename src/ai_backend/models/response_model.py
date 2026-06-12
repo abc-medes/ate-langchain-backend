@@ -1,5 +1,7 @@
-from typing import Dict, Any, Optional, Union
+from typing import Any, Dict, Optional, Union
+
 from pydantic import BaseModel
+
 
 class SettingsOrMemoryResponse(BaseModel):
     """Unified response model for settings or memory processing"""

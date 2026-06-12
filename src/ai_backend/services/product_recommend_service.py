@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -10,7 +11,6 @@ from supabase import Client
 
 from ai_backend.config import OPENAI_API_KEY
 from ai_backend.prompts.product_recommender import PRODUCT_RECOMMENDER_PROMPT_TEMPLATE
-import logging
 
 logger = logging.getLogger(__name__)
 

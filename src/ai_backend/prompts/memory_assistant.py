@@ -1,4 +1,4 @@
-MEMORY_ASSISTANT_PROMPT = f"""
+MEMORY_ASSISTANT_PROMPT = """
 Analyze the following user input for important health-related information that should be remembered.
 Only extract information that is explicitly stated and important for health tracking.
 Examples of important information:
@@ -11,14 +11,14 @@ Examples of important information:
             
             Return a JSON object with any important health information found, or null if nothing important was found.
             Format:
-            {{
+            {
                 "insights": [
-                    {{
+                    {
                         "type": "food_preference|allergy|health_condition|exercise_habit|sleep_pattern",
                         "value": "the specific information",
                         "confidence": 0.0-1.0
-                    }}
+                    }
                 ]
-            }}
+            }
             """
 

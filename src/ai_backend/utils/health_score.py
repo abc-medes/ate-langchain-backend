@@ -10,7 +10,8 @@ result = calculate_overall_health_score(body_state_dict)
 """
 
 from __future__ import annotations
-from typing import Dict, List, Tuple, TypedDict
+
+from typing import Dict, List, TypedDict
 
 
 class OrganAnalysis(TypedDict):

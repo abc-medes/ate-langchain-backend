@@ -1,11 +1,13 @@
+import logging
+
+from langchain_community.vectorstores import SupabaseVectorStore
+from langchain_openai import OpenAIEmbeddings
+from supabase import create_client
+
+from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL
 from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_STR
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.memory_assistant import MEMORY_ASSISTANT_PROMPT
-from langchain_openai import OpenAIEmbeddings
-from supabase import create_client
-from langchain_community.vectorstores import SupabaseVectorStore
-from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
-import logging
 
 logger = logging.getLogger(__name__)
 
