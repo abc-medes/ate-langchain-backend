@@ -3,8 +3,11 @@ from supabase import create_client, Client
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
 from typing import Optional, Dict, Any
 import base64, json
+import logging
+
+logger = logging.getLogger(__name__)
 role = json.loads(base64.urlsafe_b64decode(SUPABASE_PRIVATE_KEY.split('.')[1] + '=='))['role']
-print("DEBUG service key role =", role)
+logger.debug("DEBUG service key role =", role)
 # Initialize Supabase client
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 supabase.postgrest.auth(SUPABASE_PRIVATE_KEY)

@@ -11,6 +11,9 @@ from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from langchain_community.vectorstores import SupabaseVectorStore
 from typing import List, Dict, Any, Optional
 from ai_backend.models.chat_model import ChatMessageDTO
+import logging
+
+logger = logging.getLogger(__name__)
 
 embeddings = OpenAIEmbeddings()
 
@@ -57,9 +60,9 @@ class ChatService:
                 .execute()
             )
             return response.data or []
-        except Exception as e:
-            print(
-                f"Error retrieving chat history for user {user_id} session {session_id}: {e}"
+        except Exception:
+            logger.exception(
+                "Error retrieving chat history for user %s session %s", user_id, session_id
             )
             return []
 
@@ -75,7 +78,7 @@ class ChatService:
                 
                 return response.data
             except Exception as e:
-                print(f"Error retrieving chat history: {str(e)}")
+                logger.error(f"Error retrieving chat history: {str(e)}")
                 return []
 
     async def store_message(self, message_dto: ChatMessageDTO) -> Optional[Dict[str, Any]]:
@@ -93,7 +96,7 @@ class ChatService:
                 return response.data[0]
             return None
         except Exception as e:
-            print(f"Error storing message for user {message_dto.user_id}: {str(e)}")
+            logger.error(f"Error storing message for user {message_dto.user_id}: {str(e)}")
             return None
 
     @staticmethod
@@ -154,10 +157,10 @@ class ChatService:
             return current_metrics
                 
         except Exception as e:
-            print(f"Error storing long_term_health data: {str(e)}")
-            print(f"User ID: {user_id}")
-            print(f"Original data: {data}")
-            print(f"Current metrics: {current_metrics}")
+            logger.error(f"Error storing long_term_health data: {str(e)}")
+            logger.info(f"User ID: {user_id}")
+            logger.info(f"Original data: {data}")
+            logger.info(f"Current metrics: {current_metrics}")
 
     async def get_memorized_data(self, user_id: str) -> dict:
         """
@@ -174,5 +177,5 @@ class ChatService:
                 return {} 
             return response.data['health_metrics']
         except Exception as e:
-            print(f"Error fetching memorized data for user {user_id}: {str(e)}")
+            logger.error(f"Error fetching memorized data for user {user_id}: {str(e)}")
             return {} 

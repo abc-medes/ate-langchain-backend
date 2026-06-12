@@ -9,6 +9,9 @@ from langchain_core.output_parsers import JsonOutputParser
 
 from ai_backend.config import OPENAI_API_KEY
 from ai_backend.prompts.insights_generator import INSIGHT_GENERATOR_PROMPT_TEMPLATE
+import logging
+
+logger = logging.getLogger(__name__)
 
 class InsightService:
     """
@@ -62,12 +65,12 @@ class InsightService:
                 try:
                     parsed_response = json.loads(llm_response)
                 except json.JSONDecodeError as e:
-                    print(f"[Insights] JSON decode error: {e}")
+                    logger.error(f"[Insights] JSON decode error: {e}")
                     return None
             elif isinstance(llm_response, dict):
                 parsed_response = llm_response
             else:
-                print(f"[Insights] Unexpected LLM response type: {type(llm_response)}")
+                logger.info(f"[Insights] Unexpected LLM response type: {type(llm_response)}")
                 return None
 
             insights = parsed_response.get("insights", [])
@@ -81,13 +84,13 @@ class InsightService:
                         it["priority"] = 3
                 ok = await self.store_insights(user_id, insights, body_state)
                 if not ok:
-                    print(f"[Insights] Failed to store insights for user {user_id}")
+                    logger.error(f"[Insights] Failed to store insights for user {user_id}")
                 return insights
 
             return None
 
         except Exception as e:
-            print(f"[Insights] Error generating insights for user {user_id}: {e}")
+            logger.error(f"[Insights] Error generating insights for user {user_id}: {e}")
             return None
     
     async def get_current_insights(self, user_id: str) -> List[Dict[str, Any]]:
@@ -114,7 +117,7 @@ class InsightService:
                 return data["insights"]
             return []
         except Exception as e:
-            print(f"Error getting current insights for user {user_id}: {e}")
+            logger.error(f"Error getting current insights for user {user_id}: {e}")
             return []
     
     async def store_insights(
@@ -147,9 +150,9 @@ class InsightService:
             if getattr(resp, "data", None):
                 return True
 
-            print(f"[Insights] Store returned empty data for user {user_id}")
+            logger.info(f"[Insights] Store returned empty data for user {user_id}")
             return False
 
         except Exception as e:
-            print(f"Error storing insights for user {user_id}: {e}")
+            logger.error(f"Error storing insights for user {user_id}: {e}")
             return False

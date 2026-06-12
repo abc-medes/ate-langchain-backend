@@ -8,6 +8,9 @@ from ai_backend.services.body_simulator_service import BodySimulatorService
 from ai_backend.services.insights_service import InsightService
 from ai_backend.services.chat_service import ChatService
 from ai_backend.routers.chat import get_body_simulator_service, get_redis_client, get_insight_service, get_chat_service
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -26,14 +29,14 @@ async def body_state_stream(
     try:
         user_id = await AuthService.verify_token(f"Bearer {token}")
         await AuthService.verify_user_access(user_id)
-        print(f"🔐 User {user_id} authenticated successfully")
+        logger.info(f"🔐 User {user_id} authenticated successfully")
     except Exception as e:
-        print(f"❌ Authentication failed: {e}")
+        logger.error(f"❌ Authentication failed: {e}")
         await websocket.close(code=4001)
         return
 
     await websocket.accept()
-    print(f"✅ WebSocket accepted for user {user_id}")
+    logger.info(f"✅ WebSocket accepted for user {user_id}")
 
     db_fallback_snapshot = None       
     iteration = 0
@@ -72,10 +75,10 @@ async def body_state_stream(
                 raise inner_e  # Re-raise to be caught by outer exception handler
                 
     except WebSocketDisconnect as e:
-        print(f"🔌 WebSocket disconnected: {e}")
+        logger.info(f"🔌 WebSocket disconnected: {e}")
     except Exception as e:
-        print(f"💥 Unexpected error in main loop: {e}")
-        print(f"💥 Error type: {type(e)}")
+        logger.error(f"💥 Unexpected error in main loop: {e}")
+        logger.error(f"💥 Error type: {type(e)}")
         import traceback
-        print(f"💥 Full traceback: {traceback.format_exc()}")
+        logger.info(f"💥 Full traceback: {traceback.format_exc()}")
         await websocket.close(code=1011)

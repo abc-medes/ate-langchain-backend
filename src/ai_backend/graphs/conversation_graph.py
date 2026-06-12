@@ -4,6 +4,9 @@ import operator
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 from langchain_core.runnables import Runnable, RunnableConfig
 import traceback
+import logging
+
+logger = logging.getLogger(__name__)
 
 class ConversationGraphState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], operator.add]
@@ -60,7 +63,7 @@ async def call_llm_node(state: ConversationGraphState, config: RunnableConfig, m
             "current_ai_response": ai_response_content
         }
     except Exception as e:
-        print(f"Error in call_llm_node: {e}")
+        logger.error(f"Error in call_llm_node: {e}")
         traceback.print_exc()
         return {
             "messages": [AIMessage(content="Sorry, I encountered an issue processing that.")],

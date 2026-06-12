@@ -5,6 +5,9 @@ from langchain_openai import OpenAIEmbeddings
 from supabase import create_client
 from langchain_community.vectorstores import SupabaseVectorStore
 from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
@@ -36,7 +39,7 @@ class VectorStore:
                 
             return {"status": "success", "prompt_type": prompt_type}
         except Exception as e:
-            print(f"Error storing system prompt: {str(e)}")
+            logger.error(f"Error storing system prompt: {str(e)}")
             return None
         
     async def store_all_system_prompts():
@@ -57,6 +60,6 @@ class VectorStore:
 # docker-compose run --rm ai-backend python src/ai_backend/prompts/vector_store.py
 if __name__ == "__main__":
     import asyncio
-    print("Storing all system prompts to vector store...")
+    logger.info("Storing all system prompts to vector store...")
     asyncio.run(VectorStore.store_all_system_prompts())
-    print("Done.")
+    logger.info("Done.")

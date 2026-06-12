@@ -9,6 +9,9 @@ from supabase import Client
 
 from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.utils.health_score import calculate_overall_health_score
+import logging
+
+logger = logging.getLogger(__name__)
 
 class BodySimulatorService:
     """
@@ -50,7 +53,7 @@ class BodySimulatorService:
             True if successful, False otherwise.
         """
         if not user_id or not isinstance(body_state, dict):
-            print("Error: user_id and a valid body_state dictionary are required.")
+            logger.error("Error: user_id and a valid body_state dictionary are required.")
             return False
 
         # Generate the timestamp at the moment of execution for accuracy.
@@ -73,15 +76,15 @@ class BodySimulatorService:
                 .execute
             )
             if response.data:
-                print(f"Successfully stored/updated body state for user {user_id}. {response.data}")
+                logger.info(f"Successfully stored/updated body state for user {user_id}. {response.data}")
                 return True
                 
             else:
                 error_detail = response.error if response.error else "No data returned from Supabase."
-                print(f"Warning/Error storing body state for user {user_id}: {error_detail}")
+                logger.error(f"Warning/Error storing body state for user {user_id}: {error_detail}")
                 return False
         except Exception as e:
-            print(f"Exception in store_user_body_state for user {user_id}: {str(e)}")
+            logger.error(f"Exception in store_user_body_state for user {user_id}: {str(e)}")
             return False
 
     async def get_user_body_state(self, user_id: str) -> Optional[Dict[str, Any]]:
@@ -95,7 +98,7 @@ class BodySimulatorService:
             A dict like {'state': <dict>, 'last_updated_at': <datetime_object>} or None if not found or error.
         """
         if not user_id:
-            print("Error: user_id is required.")
+            logger.error("Error: user_id is required.")
             return None
         try:
             if self.redis_cli.get(f"user:{user_id}:body_state"):
@@ -113,7 +116,7 @@ class BodySimulatorService:
                 
             return response.data
         except Exception as e:
-            print(f"Exception in get_user_body_state for user {user_id}: {str(e)}")
+            logger.error(f"Exception in get_user_body_state for user {user_id}: {str(e)}")
             return None
 
     async def delete_user_body_state(self, user_id: str) -> bool:
@@ -127,7 +130,7 @@ class BodySimulatorService:
             True if successful or if no record existed, False on error.
         """
         if not user_id:
-            print("Error: user_id is required for deletion.")
+            logger.error("Error: user_id is required for deletion.")
             return False
         try:
 
@@ -140,12 +143,12 @@ class BodySimulatorService:
             # Delete typically returns data if rows were affected.
             # If no rows matched (e.g., user_id not found), it might not return data but also not an error.
             if response.error:
-                print(f"Error deleting body state for user {user_id}: {response.error}")
+                logger.error(f"Error deleting body state for user {user_id}: {response.error}")
                 return False
-            print(f"Successfully deleted body state (or no state existed) for user {user_id}.")
+            logger.info(f"Successfully deleted body state (or no state existed) for user {user_id}.")
             return True
         except Exception as e:
-            print(f"Exception in delete_user_body_state for user {user_id}: {str(e)}")
+            logger.error(f"Exception in delete_user_body_state for user {user_id}: {str(e)}")
             return False
 
     async def initialize_user_body_state(
@@ -164,14 +167,14 @@ class BodySimulatorService:
             True if successful, False otherwise.
         """
         if not user_id or not isinstance(initial_body_state, dict):
-            print("Error: user_id and a valid initial_body_state dictionary are required for initialization.")
+            logger.error("Error: user_id and a valid initial_body_state dictionary are required for initialization.")
             return False
 
         try:
-            print(f"Initializing body state for user {user_id}. Using store_user_body_state for DB operation.")
+            logger.info(f"Initializing body state for user {user_id}. Using store_user_body_state for DB operation.")
             return await self.store_user_body_state(user_id, initial_body_state, 'initial-000', local_timestamp_str)
         except Exception as e:
-            print(f"Exception in initialize_user_body_state for user {user_id}: {str(e)}")
+            logger.error(f"Exception in initialize_user_body_state for user {user_id}: {str(e)}")
             return False
         
     

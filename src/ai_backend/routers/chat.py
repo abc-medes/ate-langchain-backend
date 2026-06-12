@@ -23,6 +23,9 @@ from typing import Optional
 
 from ai_backend.services.user_question_binding_service import UserQuestionBindingService
 from ai_backend.utils.chat_utils import ChatUtils
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 supabase_client_singleton = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
@@ -44,7 +47,7 @@ try:
     # )
     redis_client_singleton.ping()
 except Exception as e:
-    print(f"FATAL: Could not initialize redis client. {e}")
+    logger.error(f"FATAL: Could not initialize redis client. {e}")
     redis_client_singleton = None
 
 
@@ -111,7 +114,7 @@ def purge_user_data(user_id: str) -> None:
         try: 
             supabase_client_singleton.table(table).delete().eq(column, user_id).execute()
         except Exception as e:
-            print(f"[delete_account] warning: failed to delete from {table}: {e}")
+            logger.error(f"[delete_account] warning: failed to delete from {table}: {e}")
 
 @router.post("/generate/chat-reply")
 async def generate_health_chat(
@@ -188,7 +191,7 @@ async def initialize_body_simulator(
             raise HTTPException(status_code=500, detail="Failed to initialize body simulator.")
 
     except Exception as e:
-        print(f"Error in initialize_body_simulator endpoint for user {user_id}: {str(e)}")
+        logger.error(f"Error in initialize_body_simulator endpoint for user {user_id}: {str(e)}")
         raise HTTPException(status_code=500, detail="An unexpected error occurred.")
     
 @router.post("/memory/process")
