@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -10,6 +11,8 @@ from supabase import Client
 
 from ai_backend.config import OPENAI_API_KEY
 from ai_backend.prompts.product_recommender import PRODUCT_RECOMMENDER_PROMPT_TEMPLATE
+
+logger = logging.getLogger(__name__)
 
 
 class ProductRecommendService:
@@ -86,12 +89,12 @@ class ProductRecommendService:
             )
             asyncio.create_task(self._register_titles(normalized))
             if not stored:
-                print(f"[ProductProductRecommendations] Failed to store recs for user {user_id}")
+                logger.error(f"[ProductProductRecommendations] Failed to store recs for user {user_id}")
 
             return normalized
 
         except Exception as exc:
-            print(f"[ProductProductRecommendations] Error generating recs for user {user_id}: {exc}")
+            logger.error(f"[ProductProductRecommendations] Error generating recs for user {user_id}: {exc}")
             return None
 
     async def get_current_recommendations(self, user_id: str) -> List[Dict[str, Any]]:
@@ -121,7 +124,7 @@ class ProductRecommendService:
                 return recommendations
             return []
         except Exception as exc:
-            print(f"[ProductProductRecommendations] Error fetching recs for user {user_id}: {exc}")
+            logger.error(f"[ProductProductRecommendations] Error fetching recs for user {user_id}: {exc}")
             return []
 
     async def store_recommendations(
@@ -159,7 +162,7 @@ class ProductRecommendService:
 
             return bool(getattr(resp, "data", None))
         except Exception as exc:
-            print(f"[ProductProductRecommendations] Error storing recs for user {user_id}: {exc}")
+            logger.error(f"[ProductProductRecommendations] Error storing recs for user {user_id}: {exc}")
             return False
 
     async def _register_titles(self, recommendations: List[Dict[str, Any]]) -> None:
@@ -212,9 +215,9 @@ class ProductRecommendService:
             try:
                 return json.loads(llm_response)
             except json.JSONDecodeError as exc:
-                print(f"[ProductProductRecommendations] JSON decode error: {exc}")
+                logger.error(f"[ProductProductRecommendations] JSON decode error: {exc}")
         else:
-            print(f"[ProductProductRecommendations] Unexpected LLM response type: {type(llm_response)}")
+            logger.info(f"[ProductProductRecommendations] Unexpected LLM response type: {type(llm_response)}")
         return None
 
     def _extract_recommendations(self, parsed_response: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:

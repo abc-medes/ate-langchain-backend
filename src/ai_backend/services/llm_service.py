@@ -1,46 +1,51 @@
-import datetime
-import json
 import asyncio
+import datetime
 import functools
-import time
-import redis
+import json
+import logging
+from typing import Any, AsyncIterator, Dict, List, Optional
 
-from ai_backend.graphs.conversation_graph import ConversationGraphState, call_llm_node, prepare_and_add_user_message_node
+import redis
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
+from langchain_core.runnables import RunnableConfig
+from langchain_openai import ChatOpenAI
+from langgraph.graph import END, START, StateGraph
+from langsmith import trace
+
+from ai_backend.config import OPENAI_API_KEY
+from ai_backend.graphs.conversation_graph import (
+    ConversationGraphState,
+    call_llm_node,
+    prepare_and_add_user_message_node,
+)
 from ai_backend.models.chat_model import ChatMessage, ChatMessageDTO
+from ai_backend.models.response_model import (
+    AISettingsResponse,
+    ErrorResponse,
+    IgnoredResponse,
+    SettingsOrMemoryResponse,
+)
 from ai_backend.models.tracking_question_models import TrackingQuestionBatch
 from ai_backend.prompts.ai_settings import AI_SETTINGS_PROMPT_TEMPLATE
+from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.chat_divider import CHAT_DIVIDER_PROMPT_TEMPLATE
 from ai_backend.prompts.fast_feedback import FAST_FEEDBACK_RAG_PROMPT_TEMPLATE
 from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
 from ai_backend.prompts.long_term_memory_parser import LONG_TERM_MEMORY_PARSER_TEMPLATE
 from ai_backend.prompts.main_chat_template import CLASSIFICATION_GUIDES, MAIN_CHAT_PROMPT_TEMPLATE
-from ai_backend.prompts.body_simulator import BODY_SIMULATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.question_generator import TRACKING_QUESTION_GENERATOR_PROMPT_TEMPLATE
 from ai_backend.prompts.question_tagifier import QUESTION_TAGIFIER_PROMPT_TEMPLATE
 from ai_backend.prompts.settings_or_memory_router import SETTINGS_OR_MEMORY_ROUTER_PROMPT_TEMPLATE
-from ai_backend.prompts.systom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
-from ai_backend.redis.snapshot import get_snapshot, set_snapshot
+from ai_backend.prompts.symptom_analysis import SYMPTOM_ANALYSIS_PROMPT_TEMPLATE
 from ai_backend.redis.event_queue import add_event
-from ai_backend.services.question_catalog_service import QuestionCatalogService
-from ai_backend.services.user_question_binding_service import UserQuestionBindingService
-from ai_backend.utils.chat_utils import ChatUtils
-from ai_backend.config import OPENAI_API_KEY
-from typing import  AsyncIterator, Optional, List, Dict, Any
-from langsmith import trace
-from langchain_openai import ChatOpenAI
-from langchain_core.output_parsers import JsonOutputParser, StrOutputParser
-from langchain_core.messages import HumanMessage, AIMessage
-from langgraph.graph import StateGraph, START, END
-from langchain_core.runnables import RunnableConfig
+from ai_backend.redis.snapshot import get_snapshot, set_snapshot
 from ai_backend.services.insights_service import InsightService
 from ai_backend.services.setting_service import SettingService
-from ai_backend.models.response_model import (
-    SettingsOrMemoryResponse, 
-    AISettingsResponse, 
-    LongTermMemoryResponse, 
-    IgnoredResponse, 
-    ErrorResponse
-)
+from ai_backend.utils.body_simulator import default_recovery_rates, has_organ_keys
+from ai_backend.utils.chat_utils import ChatUtils
+
+logger = logging.getLogger(__name__)
 
 
 class LLMService:
@@ -174,30 +179,30 @@ class LLMService:
                     try:
                         parsed_llm_output = json.loads(chain_response)
                     except json.JSONDecodeError as e:
-                        print(f"Error decoding string from chain_response as JSON: {str(e)}. String was: {chain_response}")
+                        logger.error(f"Error decoding string from chain_response as JSON: {str(e)}. String was: {chain_response}")
                         parsed_llm_output = {} 
                 else:
-                    print(f"Warning: Unexpected type from memory_chain for user {user_id}. Type: {type(chain_response)}. Value: {chain_response}")
+                    logger.warning(f"Warning: Unexpected type from memory_chain for user {user_id}. Type: {type(chain_response)}. Value: {chain_response}")
                     parsed_llm_output = {}
 
                 if parsed_llm_output.get("is_long_term_memory") and parsed_llm_output.get("insights"):
                     insights_to_store = {"insights": parsed_llm_output["insights"], "local_timestamp": local_timestamp.isoformat()}
                     stored_metrics = await self.chat_service.store_long_term_health_data(user_id,insights_to_store)
 
-                    print(f"Stored long-term memory for user {user_id}: {insights_to_store}")
+                    logger.info(f"Stored long-term memory for user {user_id}: {insights_to_store}")
 
                     asyncio.create_task(self.initialize_body_simulator_for_user(user_id, local_timestamp_str))
                     return stored_metrics
                 else:
-                    print(f"No long-term memory identified or extracted for user {user_id} from input: '{user_input}'. Parsed output: {parsed_llm_output}")
+                    logger.info(f"No long-term memory identified or extracted for user {user_id} from input: '{user_input}'. Parsed output: {parsed_llm_output}")
                     return {}
                 
 
             except json.JSONDecodeError as e:
-                print(f"Error decoding JSON from memory_chain LLM response: {str(e)}. Raw response: {raw_chain_response_for_debug}")
+                logger.error(f"Error decoding JSON from memory_chain LLM response: {str(e)}. Raw response: {raw_chain_response_for_debug}")
                 return {"error": str(e), "stored": False}
             except Exception as e:
-                print(f"Error in process_input_for_long_term_memory_chain for user {user_id}: {str(e)}. Raw response: {raw_chain_response_for_debug}")
+                logger.error(f"Error in process_input_for_long_term_memory_chain for user {user_id}: {str(e)}. Raw response: {raw_chain_response_for_debug}")
                 return {"error": str(e), "stored": False}
 
     async def initialize_body_simulator_for_user(
@@ -226,65 +231,40 @@ class LLMService:
                     "should_initialize_body_simulator": True
                 }
 
-                print(f"DEBUG: Initializing Body Simulator for user {user_id}")
+                logger.debug(f"DEBUG: Initializing Body Simulator for user {user_id}")
                 initial_body_state_json = await self.body_simulator_runnable.ainvoke(data_for_prompt_template)
 
                 if not isinstance(initial_body_state_json, dict):
-                    print(f"Error: Body simulator LLM did not return a valid JSON for initialization for user {user_id}.")
+                    logger.error(f"Error: Body simulator LLM did not return a valid JSON for initialization for user {user_id}.")
                     if isinstance(initial_body_state_json, str):
                         try:
                             initial_body_state_json = json.loads(initial_body_state_json)
                           
                         except json.JSONDecodeError:
-                            print(f"Error: Failed to parse string output from body simulator LLM as JSON for user {user_id}.")
+                            logger.error(f"Error: Failed to parse string output from body simulator LLM as JSON for user {user_id}.")
                             return None
                     else:
                         return None
                 
                 # Check if LLM returned wrong format (body state directly instead of initialization format)
                 # If it has organ keys like "Brain", "Heart" but not "baseline_state", wrap it
-                organ_keys = {"Brain", "Heart", "Lungs", "Liver", "Stomach", "Intestines", "Kidneys", "Endocrine", "Nervous"}
-                has_organ_keys = any(key in initial_body_state_json for key in organ_keys)
-                
-                if "baseline_state" not in initial_body_state_json and has_organ_keys:
-                    print(f"Warning: LLM returned body state format instead of initialization format. Wrapping with default recovery rates for user {user_id}.")
-                    print(f"Response keys: {list(initial_body_state_json.keys())}")
+                if "baseline_state" not in initial_body_state_json and has_organ_keys(initial_body_state_json):
+                    logger.warning("LLM returned a raw body state instead of the initialization format; wrapping with default recovery rates for user %s.", user_id)
+                    logger.info("Response keys: %s", list(initial_body_state_json.keys()))
                     body_state = initial_body_state_json
-                    # Generate default recovery rates based on the body state structure
-                    default_recovery_rates = {}
-                    for organ_name, metrics in body_state.items():
-                        if isinstance(metrics, dict):
-                            default_recovery_rates[organ_name] = {}
-                            for metric_name in metrics.keys():
-                                # Default recovery rates (per hour)
-                                if "stress" in metric_name.lower() or "cortisol" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -1.5
-                                elif "serotonin" in metric_name.lower() or "mood" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = 0.5
-                                elif "bloodSugar" in metric_name.lower() or "blood_sugar" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -2.0
-                                elif "alcohol" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -2.0
-                                elif "hydration" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -1.0
-                                elif "inflammation" in metric_name.lower():
-                                    default_recovery_rates[organ_name][metric_name] = -0.3
-                                else:
-                                    default_recovery_rates[organ_name][metric_name] = 0.0
-                    
                     initial_body_state_json = {
                         "baseline_state": body_state,
-                        "recovery_rates": default_recovery_rates
+                        "recovery_rates": default_recovery_rates(body_state),
                     }
-                    print(f"Successfully wrapped body state with default recovery rates for user {user_id}")
+                    logger.info("Successfully wrapped body state with default recovery rates for user %s", user_id)
                 
                 # Validate that required keys exist
                 if "baseline_state" not in initial_body_state_json:
-                    print(f"Error: Body simulator LLM response missing 'baseline_state' for user {user_id}. Response: {initial_body_state_json}")
+                    logger.error(f"Error: Body simulator LLM response missing 'baseline_state' for user {user_id}. Response: {initial_body_state_json}")
                     return None
                 
                 if "recovery_rates" not in initial_body_state_json:
-                    print(f"Error: Body simulator LLM response missing 'recovery_rates' for user {user_id}. Response: {initial_body_state_json}")
+                    logger.error(f"Error: Body simulator LLM response missing 'recovery_rates' for user {user_id}. Response: {initial_body_state_json}")
                     return None
                 
                 await self.profile_service.upsert_profile(
@@ -295,15 +275,15 @@ class LLMService:
                 )
                 
                 if success:
-                    print(f"Successfully initialized and stored body state for user {user_id}")
+                    logger.info(f"Successfully initialized and stored body state for user {user_id}")
                     asyncio.create_task(self.llm_generate_insights(user_id, initial_body_state_json["baseline_state"], {}, language=language))
                     return initial_body_state_json
                 else:
-                    print(f"Error: Failed to store initial body state for user {user_id}")
+                    logger.error(f"Error: Failed to store initial body state for user {user_id}")
                     return None
 
             except Exception as e:
-                print(f"Exception in initialize_body_simulator_for_user for user {user_id}: {str(e)}")
+                logger.error(f"Exception in initialize_body_simulator_for_user for user {user_id}: {str(e)}")
                 return None
 
 
@@ -327,13 +307,13 @@ class LLMService:
 
                 raw_health_metrics_from_db = await self.chat_service.get_memorized_data(user_id)
                 if not isinstance(raw_health_metrics_from_db, dict): # Ensure it's a dict, default if not
-                    print(f"Warning: get_memorized_data for user {user_id} did not return a dict. Using empty dict. Response: {raw_health_metrics_from_db}")
+                    logger.warning(f"Warning: get_memorized_data for user {user_id} did not return a dict. Using empty dict. Response: {raw_health_metrics_from_db}")
                     raw_health_metrics_from_db = {}
                 health_metrics_for_prompt = json.dumps(raw_health_metrics_from_db, default=str)
 
                 body_simulator_data = await self.body_simulator_service.get_user_body_state(user_id)
                 if not isinstance(body_simulator_data, dict):
-                    print(f"Warning: get_user_body_state for user {user_id} did not return a dict. Using empty dict. Response: {body_simulator_data}")
+                    logger.warning(f"Warning: get_user_body_state for user {user_id} did not return a dict. Using empty dict. Response: {body_simulator_data}")
                     body_simulator_data = {}
                 body_simulator_data_for_prompt = json.dumps(body_simulator_data, default=str)
 
@@ -350,67 +330,67 @@ class LLMService:
                 new_body_state_json = await self.body_simulator_runnable.ainvoke(data_for_prompt_template)
                 
                 if not isinstance(new_body_state_json, dict):
-                    print(f"Error: Body simulator LLM did not return a valid JSON object for user {user_id}. Output: {new_body_state_json}")
+                    logger.error(f"Error: Body simulator LLM did not return a valid JSON object for user {user_id}. Output: {new_body_state_json}")
                     if isinstance(new_body_state_json, str):
                         try:
                             new_body_state_json = json.loads(new_body_state_json)
                         except json.JSONDecodeError:
-                             print(f"Error: Failed to parse string output from body simulator LLM as JSON for user {user_id}.")
+                             logger.error(f"Error: Failed to parse string output from body simulator LLM as JSON for user {user_id}.")
                              return None
                     else:
                         return None
                 
                     
-                type = classification.get("type")
-                        
-                if type == "HABIT_UPDATE":
-                    print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
-                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
-                if self.insights_service:
-                        asyncio.create_task(
-                            self.insights_service.generate_insights(
-                                user_id=user_id,
-                                body_state=new_body_state_json,
-                                health_metrics=raw_health_metrics_from_db, 
-                                language=language,
-                            )
-                        )
-                elif type == "LIVE_EVENT":
-                    print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
-                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
-                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
-                    await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
-                elif type == "EMOTIONAL_STATE":
-                    print(f"DEBUG: Storing user body state for user {user_id} with type {type}")
+                event_type = classification.get("type")
+
+                if event_type == "HABIT_UPDATE":
+                    logger.debug("Storing user body state for user %s with type %s", user_id, event_type)
                     await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
                     if self.insights_service:
                         asyncio.create_task(
                             self.insights_service.generate_insights(
                                 user_id=user_id,
                                 body_state=new_body_state_json,
-                                health_metrics=raw_health_metrics_from_db, 
+                                health_metrics=raw_health_metrics_from_db,
                                 language=language,
                             )
                         )
-                elif type == "SYMPTOM_REPORT":
-                    print(f"DEBUG: Analyzing symptom for user {user_id} with type {type}")
+                elif event_type == "LIVE_EVENT":
+                    logger.debug("Creating redis event for user %s with type %s", user_id, event_type)
+                    asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
+                    asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
+                    await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
+                elif event_type == "EMOTIONAL_STATE":
+                    logger.debug("Storing user body state for user %s with type %s", user_id, event_type)
+                    await self.body_simulator_service.store_user_body_state(user_id, new_body_state_json, request.session_id, request.client_local_timestamp_iso)
+                    if self.insights_service:
+                        asyncio.create_task(
+                            self.insights_service.generate_insights(
+                                user_id=user_id,
+                                body_state=new_body_state_json,
+                                health_metrics=raw_health_metrics_from_db,
+                                language=language,
+                            )
+                        )
+                elif event_type == "SYMPTOM_REPORT":
+                    logger.debug("Analyzing symptom for user %s with type %s", user_id, event_type)
                     await self.llm_analyse_symptom(new_body_state_json, request.message, language=language)
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
                     asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
 
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
-                elif type == "ENVIRONMENTAL_CONTEXT":
-                    print(f"DEBUG: Creating redis event for user {user_id} with type {type}")
+                elif event_type == "ENVIRONMENTAL_CONTEXT":
+                    logger.debug("Creating redis event for user %s with type %s", user_id, event_type)
                     asyncio.create_task(self.llm_generate_insights(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
                     asyncio.create_task(self.product_recommend_service.generate_recommendations(user_id, new_body_state_json, raw_health_metrics_from_db, language=language))
                     await self._create_redis_event(user_id, new_body_state_json, redis_cli, request.chat_offset)
-                elif type == "AMBIGUOUS_INPUT":
+                elif event_type == "AMBIGUOUS_INPUT":
                     pass
 
                 return new_body_state_json
 
             except Exception as e:
-                print(f"Error in generate_body_simulator_update for user {user_id}: {str(e)}")
+                logger.error(f"Error in generate_body_simulator_update for user {user_id}: {str(e)}")
                 # import traceback 
                 # traceback.print_exc()
                 return None
@@ -428,7 +408,7 @@ class LLMService:
                 }
             )
         except Exception as e:
-            print(f"Symptom analysis error: {e}")
+            logger.error(f"Symptom analysis error: {e}")
             return {"needs_follow_up": False, "analysis": [], "recommendations": []}
         
     async def llm_generate_insights(self, user_id: str, body_state: Dict[str, Any], health_metrics: Dict[str, Any], language: str = "en") -> None:
@@ -440,7 +420,7 @@ class LLMService:
                 self.insights_service.generate_insights(user_id, body_state, health_metrics, language=language)
             )
         else:
-            print(f"Warning: Insights service not initialized for user {user_id}")
+            logger.warning(f"Warning: Insights service not initialized for user {user_id}")
 
     async def _create_redis_event(self, user_id: str, new_body_state_json: Dict[str, Any], redis_cli: redis.Redis, chat_offset: int = 0) -> None:
         """
@@ -458,7 +438,7 @@ class LLMService:
             if db_row and "body_state" in db_row:
                 current_body_state = db_row["body_state"]
 
-        print(f"DEBUG: New body state: {new_body_state_json}")
+        logger.debug(f"DEBUG: New body state: {new_body_state_json}")
         
         events = self.body_simulator_service.extract_events_from_delta(current_body_state, new_body_state_json, offset_hours=chat_offset)
         for event in events:
@@ -546,7 +526,7 @@ class LLMService:
 
                 prompt_attack = await ChatUtils.is_prompt_attack(request.message)
                 if prompt_attack:
-                    print("Prompt attack detected; request blocked.")
+                    logger.info("Prompt attack detected; request blocked.")
                     return
 
                 history_records = await self._get_or_load_session_history(
@@ -594,10 +574,10 @@ class LLMService:
                             accumulated_final_ai_response += chunk
 
                 ai_text = (accumulated_final_ai_response or "").strip()
-                print(f"QUESTION GENERATOR: DEBUG: AI_TEXT(len={len(ai_text)}): {ai_text}")
+                logger.debug(f"QUESTION GENERATOR: DEBUG: AI_TEXT(len={len(ai_text)}): {ai_text}")
 
                 tag = await self.llm_generate_question_tag(ai_text, language)
-                print(f"QUESTION GENERATOR: DEBUG: TAG: {tag}")
+                logger.debug(f"QUESTION GENERATOR: DEBUG: TAG: {tag}")
                 if tag:
                     questions = await self.get_or_generate_tracking_by_tag(
                         user_id=user_id,
@@ -637,7 +617,7 @@ class LLMService:
                 asyncio.create_task(self.chat_service.store_message(ai_message_dto))
 
                 if not accumulated_final_ai_response: 
-                 print(f"Warning: No AI response was accumulated for user {user_id} on use: {request.message}")
+                 logger.warning(f"Warning: No AI response was accumulated for user {user_id} on use: {request.message}")
                  pass
                 new_history_entries = [{"is_user": True, "message": request.message}]
                 if accumulated_final_ai_response:
@@ -651,7 +631,7 @@ class LLMService:
                 )
             
             except Exception as e:
-                print(f"Error in stream_main_response_with_interactive_logic for user {user_id}: {str(e)}")
+                logger.error(f"Error in stream_main_response_with_interactive_logic for user {user_id}: {str(e)}")
                 # traceback.print_exc()
                 yield "I apologize, but I'm having trouble processing your request right now."
 
@@ -666,7 +646,7 @@ class LLMService:
                 return result
             return json.loads(result) 
         except Exception as e:
-            print(f"Classifier error: {e}")
+            logger.error(f"Classifier error: {e}")
             return {"type": "AMBIGUOUS_INPUT", "needs_follow_up": False}
         
     async def classify_settings_or_memory(self, user_input: str, language: str = "en") -> Dict[str, Any]:
@@ -674,7 +654,7 @@ class LLMService:
             result = await self.settings_or_memory_router_chain.ainvoke({"user_input": user_input, "language": language})
             return result if isinstance(result, dict) else json.loads(result)
         except Exception as e:
-            print(f"Settings/Mem router error: {e}")
+            logger.error(f"Settings/Mem router error: {e}")
             return {"route": "IGNORE", "confidence": 0.0}
         
     async def process_input_for_ai_settings(
@@ -698,7 +678,7 @@ class LLMService:
 
             return updated_settings
         except Exception as e:
-            print(f"Error in process_input_for_ai_settings for user {user_id}: {e}")
+            logger.error(f"Error in process_input_for_ai_settings for user {user_id}: {e}")
             return AISettingsResponse(updated_value={})
         
     async def process_user_settings_or_memory(
@@ -737,7 +717,7 @@ class LLMService:
             return IgnoredResponse()
 
         except Exception as e:
-            print(f"Error in process_user_settings_or_memory for user {user_id}: {e}")
+            logger.error(f"Error in process_user_settings_or_memory for user {user_id}: {e}")
             return ErrorResponse()
 
     # ------------------------------------------------------------
@@ -769,7 +749,7 @@ class LLMService:
                 except Exception as _:
                     effective_tag = None
 
-            print(f"QUESTION GENERATOR: DEBUG: Effective tag: {effective_tag}")
+            logger.debug(f"QUESTION GENERATOR: DEBUG: Effective tag: {effective_tag}")
 
             payload = {
                 "body_state_json": json.dumps(body_state, ensure_ascii=False),
@@ -784,7 +764,7 @@ class LLMService:
             raw = await self.tracking_questions_chain.ainvoke(payload)
             try:
                 parsed = json.loads(raw)
-            except Exception as e:
+            except Exception:
                 return []
 
             qs = parsed.get("questions", [])
@@ -806,10 +786,10 @@ class LLMService:
                         session_id=session_id,
                     )
             except Exception as e:
-                print("[tracking] bind pending error", str(e))
+                logger.error("[tracking] bind pending error", str(e))
             return inserted
         except Exception as e:
-            print("[tracking] fatal error", str(e))
+            logger.error("[tracking] fatal error", str(e))
             return []
     
     async def record_tracking_selection_and_reflect(
@@ -872,7 +852,7 @@ class LLMService:
         try:
             tags = await self.question_catalog_service.list_recent_tags(language=language, limit=200)
         except Exception as e:
-            print(f"[questions] list_recent_tags error: {e}")
+            logger.error(f"[questions] list_recent_tags error: {e}")
             return None
         if not tags:
             return None
@@ -910,7 +890,7 @@ class LLMService:
                 if isinstance(tag, str) and tag.strip():
                     return tag.strip()
         except Exception as e:
-            print(f"[questions] tagifier error: {e}")
+            logger.error(f"[questions] tagifier error: {e}")
         return None
 
     async def get_or_generate_tracking_by_tag(

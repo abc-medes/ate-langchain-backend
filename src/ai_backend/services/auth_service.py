@@ -1,10 +1,16 @@
-from fastapi import HTTPException, Header
-from supabase import create_client, Client
-from ai_backend.config import SUPABASE_URL, SUPABASE_PRIVATE_KEY
-from typing import Optional, Dict, Any
-import base64, json
+import base64
+import json
+import logging
+from typing import Any, Dict, Optional
+
+from fastapi import Header, HTTPException
+from supabase import Client, create_client
+
+from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL
+
+logger = logging.getLogger(__name__)
 role = json.loads(base64.urlsafe_b64decode(SUPABASE_PRIVATE_KEY.split('.')[1] + '=='))['role']
-print("DEBUG service key role =", role)
+logger.debug("DEBUG service key role =", role)
 # Initialize Supabase client
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 supabase.postgrest.auth(SUPABASE_PRIVATE_KEY)
@@ -41,7 +47,7 @@ class AuthService:
             raise HTTPException(
                 status_code=401,
                 detail=f"Authentication failed: {str(e)}"
-            )
+            ) from e
 
     @staticmethod
     async def get_user_profile(user_id: str) -> Dict[str, Any]:
@@ -76,7 +82,7 @@ class AuthService:
             raise HTTPException(
                 status_code=500,
                 detail=f"Error retrieving user profile: {str(e)}"
-            )
+            ) from e
 
     @staticmethod
     async def verify_user_access(user_id: str, required_role: Optional[str] = None) -> bool:
@@ -115,7 +121,7 @@ class AuthService:
             raise HTTPException(
                 status_code=500,
                 detail=f"Error verifying user access: {str(e)}"
-            )
+            ) from e
 
     @staticmethod
     async def refresh_token(refresh_token: str) -> Dict[str, str]:
@@ -142,7 +148,7 @@ class AuthService:
             raise HTTPException(
                 status_code=401,
                 detail=f"Token refresh failed: {str(e)}"
-            )
+            ) from e
 
     @staticmethod
     async def delete_user(user_id: str) -> bool:
@@ -156,7 +162,7 @@ class AuthService:
             raise HTTPException(
                 status_code=500,
                 detail=f"Failed to delete auth user: {str(e)}"
-            )
+            ) from e
 
     @staticmethod
     async def sign_out(user_id: str) -> bool:
@@ -173,14 +179,14 @@ class AuthService:
             HTTPException: If sign out fails
         """
         try:
-            response = supabase.auth.sign_out()
+            supabase.auth.sign_out()
             return True
             
         except Exception as e:
             raise HTTPException(
                 status_code=500,
                 detail=f"Sign out failed: {str(e)}"
-            )
+            ) from e
 
     @staticmethod
     async def get_user_db_client(authorization: str = Header(...)) -> Client:
@@ -205,4 +211,4 @@ class AuthService:
             raise HTTPException(
                 status_code=401,
                 detail=f"Authentication failed: {str(e)}"
-            )
+            ) from e

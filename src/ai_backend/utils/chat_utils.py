@@ -1,10 +1,11 @@
-import re, json, httpx, os
-from ai_backend.prompts.health_assistant import HEALTH_ASSISTANT_PROMPT
+import os
+import re
+
+import httpx
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from supabase import create_client
+
 from ai_backend.config import SUPABASE_PRIVATE_KEY, SUPABASE_URL
-from langchain_openai import  ChatOpenAI
-from langchain_openai import OpenAIEmbeddings, ChatOpenAI
-from ai_backend.prompts.vector_store import VectorStore
 
 supabase_client = create_client(SUPABASE_URL, SUPABASE_PRIVATE_KEY)
 llm = ChatOpenAI(model_name="gpt-5-nano")

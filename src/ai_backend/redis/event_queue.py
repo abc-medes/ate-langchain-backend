@@ -1,7 +1,14 @@
+import asyncio
+import datetime
+import json
+import math
+import time
+from typing import Any, Dict, List
+
 from redis import Redis
-import json, math, time, asyncio, datetime
-from typing import Dict, Any, List
+
 from ai_backend.redis.snapshot import get_snapshot, patch_snapshot
+
 
 # ----------------------------------------------------------------------
 def add_event(redis_cli: Redis, user_id: str, event: Dict[str, Any]) -> None:
@@ -16,7 +23,6 @@ def clamp(x: float, min_val: float = 0.0, max_val: float = 1.0) -> float:
 # TODO later adopt decay with recovery_rate from database.
 def interpolate_value(start: float, end: float, progress: float) -> float:
     """Symmetric rise-and-fall curve (parabolic / sine hump)."""
-    import math
     return start + (end - start) * math.sin(progress * math.pi)
 
 # ----------------------------------------------------------------------

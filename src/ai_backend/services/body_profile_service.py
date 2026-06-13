@@ -1,8 +1,11 @@
-from datetime import datetime, timezone
 import asyncio
-from typing import Dict, Any, Optional
+import logging
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from supabase import Client
+
+logger = logging.getLogger(__name__)
 
 
 class BodyProfileService:
@@ -68,5 +71,5 @@ class BodyProfileService:
             )
             return True
         except Exception as e:
-            print(f"Error upserting body profile for user {user_id}: {e}")
+            logger.error(f"Error upserting body profile for user {user_id}: {e}")
             return False
